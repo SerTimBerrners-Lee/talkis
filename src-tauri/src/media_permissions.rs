@@ -49,5 +49,27 @@ pub fn allow_microphone_requests(window: &tauri::WebviewWindow) {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+mod windows;
+
+#[cfg(windows)]
+pub use windows::allow_microphone_requests;
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn allow_microphone_requests(_window: &tauri::WebviewWindow) {}
+
+#[tauri::command]
+pub async fn decide_microphone_request(
+    window: tauri::WebviewWindow,
+    id: u32,
+    allow: bool,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    return windows::decide(window, id, allow).await;
+
+    #[cfg(not(windows))]
+    {
+        let _ = (window, id, allow);
+        Ok(())
+    }
+}

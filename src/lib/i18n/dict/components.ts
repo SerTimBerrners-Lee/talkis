@@ -85,6 +85,16 @@ export const components = {
     ru: "Нужен для записи голоса перед отправкой на распознавание.",
     en: "Needed to record your voice before sending it for recognition.",
   },
+  "permission.micDialog.title": {
+    ru: "Разрешить доступ к микрофону?",
+    en: "Allow microphone access?",
+  },
+  "permission.micDialog.description": {
+    ru: "Talkis использует микрофон, чтобы записывать голос для диктовки.",
+    en: "Talkis uses your microphone to record your voice for dictation.",
+  },
+  "permission.micDialog.later": { ru: "Не сейчас", en: "Not now" },
+  "permission.micDialog.requestAccess": { ru: "Настроить доступ", en: "Set up access" },
 
   // System audio permission row
   "permission.systemAudio.title": { ru: "Звук системы", en: "System audio" },

@@ -401,6 +401,61 @@ select {
   border-color: var(--accent-hover);
 }
 
+.microphone-permission-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  width: min(400px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 24px;
+  border-radius: 16px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-solid);
+  color: var(--text-hi);
+  box-shadow: var(--shadow-panel);
+}
+
+.microphone-permission-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(3px);
+}
+
+.microphone-permission-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--icon-soft-bg);
+}
+
+.microphone-permission-dialog h2 {
+  margin: 16px 0 6px;
+  font: 800 23px/1.2 var(--font-brand);
+  letter-spacing: -0.04em;
+}
+
+.microphone-permission-dialog p {
+  margin: 0;
+  color: var(--text-mid);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.microphone-permission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.microphone-permission-actions .btn {
+  min-height: 38px;
+  justify-content: center;
+}
+
 .btn-danger {
   background: var(--danger-soft);
   border-color: var(--danger-border);

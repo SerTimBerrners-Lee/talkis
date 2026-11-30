@@ -4,6 +4,7 @@ import { Widget } from "./windows/widget/Widget";
 import { WidgetNoticeOverlay } from "./windows/widget/WidgetNoticeOverlay";
 import { WidgetTextOverlay } from "./windows/widget/WidgetTextOverlay";
 import { SettingsApp } from "./windows/settings/SettingsApp";
+import { MicrophonePermissionDialog } from "./components/MicrophonePermissionDialog";
 import { applySavedTheme, applyThemePreference } from "./lib/theme";
 import { I18nProvider } from "./lib/i18n";
 
@@ -20,6 +21,11 @@ void applySavedTheme();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <I18nProvider>
-    {isSettings ? <SettingsApp /> : isWidgetNotice ? <WidgetNoticeOverlay /> : isWidgetText ? <WidgetTextOverlay /> : <Widget />}
+    {isSettings ? (
+      <>
+        <MicrophonePermissionDialog />
+        <SettingsApp />
+      </>
+    ) : isWidgetNotice ? <WidgetNoticeOverlay /> : isWidgetText ? <WidgetTextOverlay /> : <Widget />}
   </I18nProvider>
 );

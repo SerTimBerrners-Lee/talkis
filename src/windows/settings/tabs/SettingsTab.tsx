@@ -91,6 +91,7 @@ export function SettingsTab(): ReactElement | null {
   const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
   const [micOpen, setMicOpen] = useState(false);
   const [micStatus, setMicStatus] = useState<MicAvailabilityState>("empty");
+  const [micAccessAttempt, setMicAccessAttempt] = useState(0);
   const [, setMicMessage] = useState(t("settingsGeneralExtra.mic.checking"));
   const micRef = useRef<HTMLDivElement>(null);
 
@@ -185,16 +186,22 @@ export function SettingsTab(): ReactElement | null {
               const stream = await navigator.mediaDevices.getUserMedia({
                 audio: true,
               });
-              await new Promise((r) => setTimeout(r, 50));
-              devices = await navigator.mediaDevices.enumerateDevices();
-              mics = devices.filter((d) => d.kind === "audioinput");
-              stream.getTracks().forEach((t) => t.stop());
+              try {
+                await new Promise((r) => setTimeout(r, 50));
+                devices = await navigator.mediaDevices.enumerateDevices();
+                mics = devices.filter((d) => d.kind === "audioinput");
+              } finally {
+                stream.getTracks().forEach((track) => track.stop());
+              }
             } catch (permitErr) {
               void logInfo(
                 "SETTINGS",
                 `Microphone permission denied or no mic available: ${permitErr instanceof Error ? permitErr.message : String(permitErr)}`,
               );
-              needsPermission = true;
+              needsPermission =
+                permitErr instanceof DOMException &&
+                (permitErr.name === "NotAllowedError" ||
+                  permitErr.name === "SecurityError");
             }
           }
         }
@@ -210,6 +217,12 @@ export function SettingsTab(): ReactElement | null {
 
         setMicrophones(uniqueMics);
 
+        if (needsPermission && uniqueMics.every((mic) => !mic.label)) {
+          setMicStatus("permission-needed");
+          setMicMessage(t("settingsGeneralExtra.mic.permissionNeeded"));
+          return;
+        }
+
         const selectedMic = settings.micId
           ? uniqueMics.find((m) => m.deviceId === settings.micId)
           : null;
@@ -220,12 +233,6 @@ export function SettingsTab(): ReactElement | null {
         }
 
         if (uniqueMics.length === 0) {
-          if (needsPermission) {
-            setMicStatus("permission-needed");
-            setMicMessage(t("settingsGeneralExtra.mic.permissionNeeded"));
-            return;
-          }
-
           setMicStatus("empty");
           setMicMessage(t("settingsGeneralExtra.mic.noneFound"));
           return;
@@ -254,7 +261,7 @@ export function SettingsTab(): ReactElement | null {
     return () => {
       navigator.mediaDevices?.removeEventListener?.("devicechange", fetchMics);
     };
-  }, [settings?.micId]);
+  }, [settings?.micId, micAccessAttempt]);
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -946,11 +953,11 @@ export function SettingsTab(): ReactElement | null {
             >
               <button
                 onClick={() => {
-                  if (
-                    microphones.length === 0 ||
-                    micStatus === "permission-needed"
-                  )
+                  if (micStatus === "permission-needed") {
+                    setMicAccessAttempt((attempt) => attempt + 1);
                     return;
+                  }
+                  if (microphones.length === 0) return;
                   setMicOpen((o) => !o);
                 }}
                 className="btn"
@@ -963,13 +970,13 @@ export function SettingsTab(): ReactElement | null {
                   borderRadius: CONTROL_RADIUS,
                   fontSize: CONTROL_FONT_SIZE,
                   opacity:
-                    microphones.length === 0 ||
-                    micStatus === "permission-needed"
+                    microphones.length === 0 &&
+                    micStatus !== "permission-needed"
                       ? 0.7
                       : 1,
                   cursor:
-                    microphones.length === 0 ||
-                    micStatus === "permission-needed"
+                    microphones.length === 0 &&
+                    micStatus !== "permission-needed"
                       ? "not-allowed"
                       : "pointer",
                 }}
@@ -981,19 +988,23 @@ export function SettingsTab(): ReactElement | null {
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {microphones.length === 0
-                    ? t("settings.mic.systemDefault")
-                    : visibleMicrophoneLabel}
+                  {micStatus === "permission-needed"
+                    ? t("permission.micDialog.requestAccess")
+                    : microphones.length === 0
+                      ? t("settings.mic.systemDefault")
+                      : visibleMicrophoneLabel}
                 </span>
-                <IconChevronDown
-                  size={13}
-                  stroke={2}
-                  style={{
-                    flexShrink: 0,
-                    transform: micOpen ? "rotate(180deg)" : "none",
-                    transition: "transform 0.15s",
-                  }}
-                />
+                {micStatus !== "permission-needed" && (
+                  <IconChevronDown
+                    size={13}
+                    stroke={2}
+                    style={{
+                      flexShrink: 0,
+                      transform: micOpen ? "rotate(180deg)" : "none",
+                      transition: "transform 0.15s",
+                    }}
+                  />
+                )}
               </button>
 
               {micOpen && microphones.length > 0 && (
