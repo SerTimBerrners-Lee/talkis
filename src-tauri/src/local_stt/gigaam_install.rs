@@ -1,0 +1,321 @@
+use std::fs;
+use std::io::{BufReader, Read};
+use std::path::Path;
+use std::time::Duration;
+
+use sha2::{Digest, Sha256};
+use tauri::AppHandle;
+use tokio::io::AsyncWriteExt;
+
+use crate::download_cancel;
+use crate::gigaam_models::{self, GigaamModel};
+use crate::logger;
+
+use super::{
+    emit_download_progress, emit_model_download_progress_message, model_download_progress,
+};
+
+const ONNX_WINDOWS: (&str, &str, u64) = (
+    "https://files.pythonhosted.org/packages/c0/b4/569d298f9fc4d286c11c45e85d9ffa9e877af12ace98af8cab52396e8f46/onnxruntime-1.23.2-cp312-cp312-win_amd64.whl",
+    "25de5214923ce941a3523739d34a520aac30f21e631de53bba9174dc9c004435",
+    13_470_528,
+);
+const ONNX_MAC: (&str, &str, u64) = (
+    "https://files.pythonhosted.org/packages/1b/9e/f748cd64161213adeef83d0cb16cb8ace1e62fa501033acdd9f9341fff57/onnxruntime-1.23.2-cp312-cp312-macosx_13_0_arm64.whl",
+    "b8f029a6b98d3cf5be564d52802bb50a8489ab73409fa9db0bf583eabb7c2321",
+    17_195_929,
+);
+const ONNX_LINUX: (&str, &str, u64) = (
+    "https://files.pythonhosted.org/packages/ef/88/9cc25d2bafe6bc0d4d3c1db3ade98196d5b355c0b273e6a5dc09c5d5d0d5/onnxruntime-1.23.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+    "0f9b4ae77f8e3c9bee50c27bc1beede83f786fe1d52e99ac85aa8d65a01e9b77",
+    17_382_649,
+);
+static INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn cancelled(model: &GigaamModel) -> Result<(), String> {
+    if download_cancel::is_cancel_requested(model.id) {
+        Err(download_cancel::CANCELLED_MESSAGE.into())
+    } else {
+        Ok(())
+    }
+}
+
+fn io_error(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut reader = BufReader::new(fs::File::open(path).map_err(io_error)?);
+    let mut digest = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let bytes = reader.read(&mut buffer).map_err(io_error)?;
+        if bytes == 0 {
+            break;
+        }
+        digest.update(&buffer[..bytes]);
+    }
+    Ok(hex::encode(digest.finalize()))
+}
+
+async fn download(
+    client: &reqwest::Client,
+    model: &GigaamModel,
+    asset: (&str, &str, u64),
+    path: &Path,
+    mut progress: impl FnMut(u64),
+) -> Result<(), String> {
+    let (url, expected_hash, expected_bytes) = asset;
+    cancelled(model)?;
+    if path
+        .metadata()
+        .is_ok_and(|meta| meta.len() == expected_bytes)
+    {
+        let source = path.to_path_buf();
+        let hash = tokio::task::spawn_blocking(move || sha256_file(&source))
+            .await
+            .map_err(io_error)?;
+        if hash.as_deref() == Ok(expected_hash) {
+            progress(expected_bytes);
+            return Ok(());
+        }
+    }
+
+    let mut response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(io_error)?
+        .error_for_status()
+        .map_err(io_error)?;
+    let partial = path.with_extension("download");
+    let result = async {
+        let mut file = tokio::fs::File::create(&partial).await.map_err(io_error)?;
+        let mut digest = Sha256::new();
+        let mut bytes = 0;
+        let mut reported = 0;
+        loop {
+            cancelled(model)?;
+            let chunk = tokio::select! {
+                result = response.chunk() => result.map_err(io_error)?,
+                _ = tokio::time::sleep(Duration::from_millis(400)) => continue,
+            };
+            let Some(chunk) = chunk else { break };
+            bytes += chunk.len() as u64;
+            if bytes > expected_bytes {
+                return Err("Файл модели больше ожидаемого.".into());
+            }
+            digest.update(&chunk);
+            file.write_all(&chunk).await.map_err(io_error)?;
+            if bytes - reported >= 2 * 1024 * 1024 || bytes == expected_bytes {
+                progress(bytes);
+                reported = bytes;
+            }
+        }
+        if bytes != expected_bytes || hex::encode(digest.finalize()) != expected_hash {
+            return Err("Контрольная сумма файла GigaAM не совпала.".into());
+        }
+        file.flush().await.map_err(io_error)?;
+        drop(file);
+        cancelled(model)?;
+        tokio::fs::rename(&partial, path).await.map_err(io_error)
+    }
+    .await;
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&partial).await;
+    }
+
+    result
+}
+
+fn extract_runtime(archive: &Path, directory: &Path) -> Result<(), String> {
+    let mut archive =
+        zip::ZipArchive::new(fs::File::open(archive).map_err(io_error)?).map_err(io_error)?;
+    for name in ["LICENSE", "ThirdPartyNotices.txt"] {
+        let mut input = archive
+            .by_name(&format!("onnxruntime/{name}"))
+            .map_err(io_error)?;
+        let mut output = fs::File::create(directory.join(name)).map_err(io_error)?;
+        std::io::copy(&mut input, &mut output).map_err(io_error)?;
+    }
+    let library = gigaam_models::runtime_library_name();
+    let mut input = archive
+        .by_name(&format!("onnxruntime/capi/{library}"))
+        .map_err(io_error)?;
+    let stage = directory.join("library.download");
+    let mut output = fs::File::create(&stage).map_err(io_error)?;
+    std::io::copy(&mut input, &mut output).map_err(io_error)?;
+    drop(output);
+    fs::rename(stage, directory.join(library)).map_err(io_error)
+}
+
+async fn ensure_onnx(
+    client: &reqwest::Client,
+    models: &Path,
+    model: &GigaamModel,
+) -> Result<(), String> {
+    let directory = gigaam_models::runtime_directory(models);
+    if directory
+        .join(gigaam_models::runtime_library_name())
+        .is_file()
+    {
+        return Ok(());
+    }
+    let asset = if cfg!(all(windows, target_arch = "x86_64")) {
+        ONNX_WINDOWS
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        ONNX_MAC
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        ONNX_LINUX
+    } else {
+        return Err("Для этой платформы нет сборки ONNX Runtime для GigaAM.".into());
+    };
+    tokio::fs::create_dir_all(&directory)
+        .await
+        .map_err(io_error)?;
+    let archive = directory.join("runtime.whl");
+    download(client, model, asset, &archive, |_| {}).await?;
+    tokio::task::spawn_blocking(move || {
+        let result = extract_runtime(&archive, &directory);
+        let _ = fs::remove_file(archive);
+        result
+    })
+    .await
+    .map_err(io_error)?
+}
+
+pub(super) async fn install(
+    app: &AppHandle,
+    models_url: &str,
+    custom_dir: Option<&str>,
+    model: &'static GigaamModel,
+) -> Result<String, String> {
+    let _guard = INSTALL_LOCK.lock().await;
+    download_cancel::clear(model.id);
+    let result = install_inner(app, models_url, custom_dir, model).await;
+    if matches!(&result, Err(message) if message == download_cancel::CANCELLED_MESSAGE) {
+        emit_download_progress(app, model_download_progress(model.id, "cancelled", 0, None));
+    }
+    download_cancel::clear(model.id);
+    result
+}
+
+async fn install_inner(
+    app: &AppHandle,
+    models_url: &str,
+    custom_dir: Option<&str>,
+    model: &'static GigaamModel,
+) -> Result<String, String> {
+    let models = super::resolve_models_dir(app, custom_dir)?;
+    let ready = model.ready_marker(&models);
+    let package = models.join(model.prefix);
+    tokio::fs::create_dir_all(&package)
+        .await
+        .map_err(io_error)?;
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(40))
+        .build()
+        .map_err(io_error)?;
+    let total = model.assets.iter().map(|asset| asset.bytes).sum();
+    emit_model_download_progress_message(
+        app,
+        model.id,
+        "preparing",
+        0,
+        Some(total),
+        "Подготавливаем локальный движок GigaAM.",
+    );
+    ensure_onnx(&client, &models, model).await?;
+    let mut downloaded = 0;
+    for asset in &model.assets {
+        let path = model.path(&models, asset.suffix);
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("Ошибка имени файла GigaAM.")?;
+        let url = format!("{}{name}", model.source);
+        download(
+            &client,
+            model,
+            (&url, asset.sha256, asset.bytes),
+            &path,
+            |bytes| {
+                emit_download_progress(
+                    app,
+                    model_download_progress(
+                        model.id,
+                        "downloading",
+                        downloaded + bytes,
+                        Some(total),
+                    ),
+                );
+            },
+        )
+        .await?;
+        downloaded += asset.bytes;
+    }
+    cancelled(model)?;
+
+    emit_model_download_progress_message(
+        app,
+        model.id,
+        "preparing",
+        downloaded,
+        Some(total),
+        "Проверяем запуск модели GigaAM.",
+    );
+    let base = super::ensure_runtime(app, &client, models_url, custom_dir).await?;
+    let response = super::local_runtime_http_client()
+        .post(format!("{base}/v1/models/verify"))
+        .timeout(Duration::from_secs(90))
+        .json(&serde_json::json!({ "model": model.id }))
+        .send()
+        .await
+        .map_err(io_error)?;
+    let status = response.status();
+    let payload: serde_json::Value = response.json().await.map_err(io_error)?;
+    if !status.is_success() || payload["ready"] != true || payload["model"] != model.id {
+        let detail = payload["error"]["message"]
+            .as_str()
+            .unwrap_or("движок не подтвердил готовность");
+        return Err(format!(
+            "Не удалось запустить модель «{}»: {detail}",
+            model.id
+        ));
+    }
+    cancelled(model)?;
+    let pending = ready.with_extension("download");
+    tokio::fs::write(&pending, model.id)
+        .await
+        .map_err(io_error)?;
+    tokio::fs::rename(pending, ready).await.map_err(io_error)?;
+    logger::log_info(
+        "LOCAL_STT",
+        &format!("GigaAM readiness verified: model={}", model.id),
+    );
+    emit_download_progress(
+        app,
+        model_download_progress(model.id, "downloaded", downloaded, Some(total)),
+    );
+    Ok(base)
+}
+
+pub(super) fn delete(models: &Path, model: &GigaamModel) -> Result<(), String> {
+    if let Ok(_guard) = INSTALL_LOCK.try_lock() {
+        for path in std::iter::once(model.ready_marker(models)).chain(
+            model
+                .assets
+                .iter()
+                .map(|asset| model.path(models, asset.suffix)),
+        ) {
+            match fs::remove_file(path) {
+                Ok(()) => (),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => return Err(io_error(error)),
+            }
+        }
+        return Ok(());
+    }
+    Err("Дождитесь окончания установки GigaAM.".into())
+}

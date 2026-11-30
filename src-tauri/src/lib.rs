@@ -4,6 +4,7 @@ mod call_capture;
 mod commands;
 mod crash_diagnostics;
 mod download_cancel;
+mod gigaam_models;
 mod history_storage;
 mod hotkey_capture;
 mod hotkey_manager;

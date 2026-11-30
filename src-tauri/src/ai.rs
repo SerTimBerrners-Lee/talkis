@@ -2456,6 +2456,21 @@ pub async fn install_stt_model(
 
     let client = http_client();
     if local_stt::is_managed_whisper_runtime_url(&models_url) {
+        if let Some(model) = crate::gigaam_models::find(requested_model) {
+            let base = local_stt::install_gigaam_model(
+                &app,
+                &models_url,
+                req.local_models_dir.as_deref(),
+                model,
+            )
+            .await
+            .inspect_err(|message| logger::log_error("STT_INSTALL", message))?;
+            return Ok(InstallSttModelResult {
+                success: true,
+                message: format!("Модель «{}» готова к локальному распознаванию.", model.id),
+                whisper_endpoint: Some(base),
+            });
+        }
         let installed_model = local_stt::download_model_with_progress(
             &app,
             client,

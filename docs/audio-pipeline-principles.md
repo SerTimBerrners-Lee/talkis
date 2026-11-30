@@ -234,6 +234,9 @@ Rules:
 - `media::convert_audio_to_local_stt_wav()` must skip ffmpeg when input is already ready.
 - File transcription should also skip ffmpeg for ready WAV files that fit into one STT request.
 - GigaAM v3 E2E RNNT is a non-streaming, short-form model. Keep ordinary dictation on the batch path and split file transcription into chunks no longer than 25 seconds.
+- GigaAM v4 RNN-T and GigaAM Multilingual v2 use ONNX Runtime on the CPU after recording. They share the same WAV input, use the formatted decoder output, and handle at most 30 seconds per inference. Their packaged decoder does not report alignment timestamps.
+- Installing either GigaAM ONNX model verifies the size and SHA-256 of every file. The model only appears as installed once the sidecar runs both graphs successfully. Keep an installed v3 usable during and after a failed or cancelled v4 installation. The settings screen switches models only after the installer returns success.
+- GigaAM ONNX weights are based on the [GigaAM project](https://github.com/salute-developers/GigaAM) with packages from [ai-babai/gigaam-onnx](https://github.com/ai-babai/gigaam-onnx). See their model cards and notices for MIT and Apache 2.0 attribution. Talkis pins both package revisions. ONNX Runtime 1.23.2 is downloaded separately with its license and third-party notices, without installing Python for the user.
 - ffmpeg remains the correct path for arbitrary audio/video, WebM/Opus, MP3/M4A/MP4, diarization prep, and chunking.
 
 When editing conversion code, preserve the logs:

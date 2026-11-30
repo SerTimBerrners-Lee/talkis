@@ -14,8 +14,14 @@ use transcribe_cpp::{
     TimestampKind, VoxtralRealtimeStreamOptions, WhisperRunOptions,
 };
 
+#[path = "talkis-stt/gigaam.rs"]
+mod gigaam;
+#[allow(dead_code)] // Shared download metadata is used by the app, not the sidecar.
+#[path = "../gigaam_models.rs"]
+mod gigaam_models;
+
 const SERVER_NAME: &str = "talkis-stt";
-const RUNTIME_API_VERSION: u32 = 3;
+const RUNTIME_API_VERSION: u32 = 4;
 const MAX_REQUEST_BYTES: usize = 128 * 1024 * 1024;
 const WHISPER_RUN_EXT_KIND: u32 = 0x4E524857;
 const PARAKEET_STREAM_EXT_KIND: u32 = 0x54534B50;
@@ -481,6 +487,21 @@ fn route_request(request: &HttpRequest, config: &RuntimeConfig) -> (u16, String)
                 json!({ "error": { "message": message, "type": "local_stt_error" } }).to_string(),
             ),
         },
+        ("POST", "/v1/models/verify") => {
+            let model = serde_json::from_slice::<serde_json::Value>(&request.body)
+                .ok()
+                .and_then(|json| gigaam_models::find(json["model"].as_str()?));
+            match model {
+                Some(model) => match gigaam::verify(&config.models_dir, model) {
+                    Ok(()) => (200, json!({ "model": model.id, "ready": true }).to_string()),
+                    Err(error) => (500, json!({ "error": { "message": error } }).to_string()),
+                },
+                None => (
+                    400,
+                    json!({ "error": { "message": "Unknown GigaAM model" } }).to_string(),
+                ),
+            }
+        }
         _ if request.method == "POST" && path.starts_with("/v1/models/") => {
             let encoded_model = path.trim_start_matches("/v1/models/");
             let model = percent_decode(encoded_model);
@@ -703,6 +724,12 @@ fn installed_models(config: &RuntimeConfig) -> Vec<String> {
         .iter()
         .filter(|model| model_path(config, model).is_file())
         .map(|model| model.id.to_string())
+        .chain(
+            gigaam_models::MODELS
+                .iter()
+                .filter(|model| model.installed(&config.models_dir))
+                .map(|model| model.id.to_string()),
+        )
         .collect::<Vec<_>>();
     models.sort();
     models
@@ -715,6 +742,9 @@ fn transcribe(request: &HttpRequest, config: &RuntimeConfig) -> Result<String, (
         .get("model")
         .map(String::as_str)
         .unwrap_or("whisper-tiny");
+    if let Some(model) = gigaam_models::find(requested_model) {
+        return transcribe_gigaam(config, model, multipart);
+    }
     let model = find_model(requested_model).ok_or_else(|| {
         (
             404,
@@ -809,6 +839,48 @@ fn transcribe(request: &HttpRequest, config: &RuntimeConfig) -> Result<String, (
         .collect::<Vec<_>>();
     let text = transcript.text.trim().to_string();
     transcription_response(text, segments, &multipart.fields)
+}
+
+fn transcribe_gigaam(
+    config: &RuntimeConfig,
+    model: &'static gigaam_models::GigaamModel,
+    multipart: MultipartData,
+) -> Result<String, (u16, String)> {
+    if !model.installed(&config.models_dir) {
+        return Err((
+            404,
+            format!("Модель «{}» ещё не готова к распознаванию.", model.id),
+        ));
+    }
+    if streaming_requested_from_fields(&multipart.fields) {
+        return Err((
+            400,
+            "Эта модель GigaAM распознаёт речь после записи.".into(),
+        ));
+    }
+    let audio = read_wav_mono_16k(&multipart.file)?;
+    if is_low_signal_audio(&audio) {
+        return transcription_response(String::new(), Vec::new(), &multipart.fields);
+    }
+    let language = multipart
+        .fields
+        .get("language")
+        .map(String::as_str)
+        .unwrap_or("auto");
+    let transcribed =
+        gigaam::transcribe(&config.models_dir, model, &audio, language).map_err(|err| {
+            (
+                500,
+                format!("Не удалось распознать речь через GigaAM: {err}"),
+            )
+        })?;
+    let text = transcribed
+        .iter()
+        .map(|text| text.trim())
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    transcription_response(text, Vec::new(), &multipart.fields)
 }
 
 fn transcribe_streaming(

@@ -1,4 +1,4 @@
-use crate::logger;
+use crate::{gigaam_models, logger};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -17,7 +17,10 @@ use tokio::process::Command as TokioCommand;
 
 const WHISPER_RUNTIME_NAME: &str = "talkis-stt";
 const DIARIZATION_RUNTIME_NAME: &str = "talkis-diarize";
-const WHISPER_RUNTIME_API_VERSION: u32 = 3;
+#[path = "local_stt/gigaam_install.rs"]
+mod gigaam_install;
+
+const WHISPER_RUNTIME_API_VERSION: u32 = 4;
 const DEFAULT_RUNTIME_MANIFEST_URL: &str = "https://talkis.ru/downloads/talkis-stt/manifest.json";
 pub const MODEL_DOWNLOAD_PROGRESS_EVENT: &str = "local-stt-model-download-progress";
 pub const LOCAL_DIARIZATION_MODEL_ID: &str = "sherpa-diarization-pyannote-titanet-int8";
@@ -676,13 +679,16 @@ pub fn delete_downloaded_model(
     custom_dir: Option<&str>,
     model: &str,
 ) -> Result<(), String> {
+    let models_dir = resolve_models_dir(app, custom_dir)?;
+    if let Some(info) = gigaam_models::find(model) {
+        return gigaam_install::delete(&models_dir, info);
+    }
     let info = local_model_info(model).ok_or_else(|| {
         format!(
             "Модель «{}» не поддерживается встроенным Whisper runtime.",
             model
         )
     })?;
-    let models_dir = resolve_models_dir(app, custom_dir)?;
     let model_path = models_dir.join(info.file_name);
     let marker_path = local_model_marker_path(&models_dir, info);
     let temp_path = model_path.with_extension("download");
@@ -702,11 +708,7 @@ pub fn installed_model_ids(
     custom_dir: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let models_dir = resolve_models_dir(app, custom_dir)?;
-    let mut models = LOCAL_WHISPER_MODELS
-        .iter()
-        .filter(|model| models_dir.join(model.file_name).is_file())
-        .map(|model| model.id.to_string())
-        .collect::<Vec<_>>();
+    let mut models = installed_model_ids_for_runtime(LocalRuntimeKind::Whisper, &models_dir);
 
     if diarization_model_is_installed_in_dir(&models_dir) {
         models.push(LOCAL_DIARIZATION_MODEL_ID.to_string());
@@ -723,6 +725,12 @@ fn installed_model_ids_for_runtime(kind: LocalRuntimeKind, models_dir: &Path) ->
             .iter()
             .filter(|model| models_dir.join(model.file_name).is_file())
             .map(|model| model.id.to_string())
+            .chain(
+                gigaam_models::MODELS
+                    .iter()
+                    .filter(|model| model.installed(models_dir))
+                    .map(|model| model.id.to_string()),
+            )
             .collect::<Vec<_>>(),
         LocalRuntimeKind::Diarization => {
             if diarization_model_is_installed_in_dir(models_dir) {
@@ -755,9 +763,22 @@ pub fn resolve_installed_model_for_runtime(
     let models_dir = resolve_models_dir(app, custom_dir)?;
 
     match kind {
-        LocalRuntimeKind::Whisper => Ok(resolve_installed_whisper_model(requested, |model| {
-            models_dir.join(model.file_name).is_file()
-        })),
+        LocalRuntimeKind::Whisper => {
+            if let Some(model) = gigaam_models::find(requested) {
+                if model.installed(&models_dir) {
+                    return Ok(Some(model.id.to_string()));
+                }
+            }
+            Ok(resolve_installed_whisper_model(requested, |model| {
+                models_dir.join(model.file_name).is_file()
+            })
+            .or_else(|| {
+                gigaam_models::MODELS
+                    .iter()
+                    .find(|model| model.installed(&models_dir))
+                    .map(|model| model.id.to_string())
+            }))
+        }
         LocalRuntimeKind::Diarization => {
             if requested.eq_ignore_ascii_case(LOCAL_DIARIZATION_MODEL_ID)
                 && diarization_model_is_installed_in_dir(&models_dir)
@@ -768,6 +789,15 @@ pub fn resolve_installed_model_for_runtime(
             }
         }
     }
+}
+
+pub async fn install_gigaam_model(
+    app: &AppHandle,
+    models_url: &str,
+    custom_dir: Option<&str>,
+    model: &'static gigaam_models::GigaamModel,
+) -> Result<String, String> {
+    gigaam_install::install(app, models_url, custom_dir, model).await
 }
 
 fn resolve_installed_whisper_model(

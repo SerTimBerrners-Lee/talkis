@@ -392,6 +392,40 @@ const LOCAL_MODEL_OPTIONS: LocalModelOption[] = [
     supportsStreaming: true,
   },
   {
+    id: "gigaam-v4-rnnt",
+    name: "GigaAM v4 RNN-T",
+    description: "Локальная диктовка на русском и английском.",
+    model: "ai-sage/GigaAM-v4",
+    engineLabel: "GigaAM",
+    runtime: "Talkis Local / ONNX Runtime",
+    runtimeKind: "whisper",
+    size: "0.24B",
+    speed: "очень быстро",
+    accuracy: "высокая",
+    languageLabel: "2",
+    initials: "GA",
+    accent: "#111827",
+    runtimeReady: true,
+    downloadBytes: 255_343_853,
+  },
+  {
+    id: "gigaam-multilingual-v2",
+    name: "GigaAM Multilingual v2",
+    description: "Локальное распознавание на 21 языке.",
+    model: "ai-sage/GigaAM-Multilingual-v2",
+    engineLabel: "GigaAM",
+    runtime: "Talkis Local / ONNX Runtime",
+    runtimeKind: "whisper",
+    size: "0.77B",
+    speed: "быстро",
+    accuracy: "высокая",
+    languageLabel: "21",
+    initials: "GM",
+    accent: "#111827",
+    runtimeReady: true,
+    downloadBytes: 810_930_587,
+  },
+  {
     id: "gigaam-v3-e2e-rnnt",
     name: "GigaAM v3 E2E RNNT",
     description:
@@ -716,6 +750,8 @@ const LOCAL_MODEL_DESCRIPTION_KEYS: Record<string, MsgKey> = {
     "models.local.moonshine-streaming-small.description",
   "qwen3-asr-06b": "models.local.qwen3-asr-06b.description",
   "gigaam-v3-e2e-rnnt": "models.local.gigaam-v3-e2e-rnnt.description",
+  "gigaam-v4-rnnt": "models.local.gigaam-v4-rnnt.description",
+  "gigaam-multilingual-v2": "models.local.gigaam-multilingual-v2.description",
 };
 
 interface OptionCardProps {
@@ -4843,7 +4879,12 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                   <div
                     style={{ display: "flex", flexDirection: "column", gap: 8 }}
                   >
-                    {LOCAL_MODEL_OPTIONS.map((model) => {
+                    {LOCAL_MODEL_OPTIONS.filter((model) => {
+                      if (model.id !== "gigaam-v3-e2e-rnnt") return true;
+
+                      return localInstalledModelSet.has(model.model) &&
+                        (settings.whisperModel === model.model || !localInstalledModelSet.has("ai-sage/GigaAM-v4"));
+                    }).map((model) => {
                       const isExpanded = expandedLocalModel === model.id;
                       const modelStatus = getLocalModelStatus(model);
                       const modelActionState = localModelActionStates[model.id];

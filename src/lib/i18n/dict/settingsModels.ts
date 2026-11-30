@@ -382,6 +382,14 @@ export const settingsModels = {
     ru: "Русская ASR-модель с пунктуацией и нормализацией текста для качественной локальной диктовки.",
     en: "A Russian ASR model with punctuation and text normalization for high-quality local dictation.",
   },
+  "models.local.gigaam-v4-rnnt.description": {
+    ru: "Локальная диктовка на русском и английском. Текст с пунктуацией появляется после записи.",
+    en: "Local dictation in Russian and English, with punctuation after recording.",
+  },
+  "models.local.gigaam-multilingual-v2.description": {
+    ru: "Локальное распознавание на 21 языке, включая казахский, узбекский и татарский. Текст появляется после записи.",
+    en: "Local recognition in 21 languages, including Kazakh, Uzbek and Tatar. Text appears after recording.",
+  },
   "models.local.moonshine-streaming-tiny.description": {
     ru: "Очень лёгкая английская streaming-модель для мгновенного локального распознавания.",
     en: "A very small English streaming model for instant local recognition.",
