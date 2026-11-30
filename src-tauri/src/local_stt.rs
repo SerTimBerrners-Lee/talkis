@@ -14,6 +14,7 @@ use tauri_plugin_shell::process::CommandEvent;
 use tauri_plugin_shell::ShellExt;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command as TokioCommand;
+use tokio::sync::oneshot;
 
 const WHISPER_RUNTIME_NAME: &str = "talkis-stt";
 const DIARIZATION_RUNTIME_NAME: &str = "talkis-diarize";
@@ -1223,16 +1224,51 @@ pub fn stop_managed_runtime(kind: LocalRuntimeKind, port: u16) -> Result<(), Str
     stop_stale_managed_runtime(kind, port)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum RuntimeStartupError {
+    Exited(String),
+    TimedOut,
+}
+
+fn runtime_exit_message(code: Option<i32>, signal: Option<i32>) -> String {
+    #[cfg(windows)]
+    if code.is_some_and(|code| code as u32 == 0xC000_001D) {
+        return "Движок распознавания завершился при запуске. Эта сборка использует инструкцию, которую процессор не поддерживает (0xC000001D).".into();
+    }
+
+    match (code, signal) {
+        (Some(code), _) => {
+            format!("Движок распознавания завершился при запуске с кодом {code}.")
+        }
+        (_, Some(signal)) => {
+            format!("Движок распознавания завершился при запуске по сигналу {signal}.")
+        }
+        _ => "Движок распознавания завершился при запуске без кода ошибки.".into(),
+    }
+}
+
 async fn wait_for_local_stt(
     client: &reqwest::Client,
     kind: LocalRuntimeKind,
     base_url: &str,
     models_url: &str,
     timeout: Duration,
-) -> bool {
+    exited: oneshot::Receiver<String>,
+) -> Result<(), RuntimeStartupError> {
     let started = std::time::Instant::now();
-    while started.elapsed() < timeout {
-        if local_stt_is_ready(client, kind, base_url, models_url).await {
+    let readiness = async {
+        while !local_stt_is_ready(client, kind, base_url, models_url).await {
+            tokio::time::sleep(Duration::from_millis(RUNTIME_READINESS_POLL_INTERVAL_MS)).await;
+        }
+    };
+
+    tokio::select! {
+        biased;
+        reason = exited => Err(RuntimeStartupError::Exited(
+            reason.unwrap_or_else(|_| runtime_exit_message(None, None)),
+        )),
+        result = tokio::time::timeout(timeout, readiness) => {
+            result.map_err(|_| RuntimeStartupError::TimedOut)?;
             logger::log_info(
                 "LOCAL_STT",
                 &format!(
@@ -1242,20 +1278,9 @@ async fn wait_for_local_stt(
                     started.elapsed().as_millis()
                 ),
             );
-            return true;
+            Ok(())
         }
-        tokio::time::sleep(Duration::from_millis(RUNTIME_READINESS_POLL_INTERVAL_MS)).await;
     }
-    logger::log_error(
-        "LOCAL_STT",
-        &format!(
-            "Managed local {} STT runtime readiness timed out at {} after {}ms",
-            kind.label(),
-            base_url,
-            started.elapsed().as_millis()
-        ),
-    );
-    false
 }
 
 async fn start_bundled_runtime(
@@ -1263,7 +1288,7 @@ async fn start_bundled_runtime(
     kind: LocalRuntimeKind,
     port: u16,
     models_dir: &Path,
-) -> Result<(), String> {
+) -> Result<oneshot::Receiver<String>, String> {
     let data_dir = runtime_dir(app)?;
     let command = app
         .shell()
@@ -1298,15 +1323,15 @@ async fn start_bundled_runtime(
             port
         ),
     );
-    drain_bundled_runtime_events(events, kind, pid);
-    Ok(())
+    Ok(drain_bundled_runtime_events(events, kind, pid))
 }
 
 fn drain_bundled_runtime_events(
     mut events: tauri::async_runtime::Receiver<CommandEvent>,
     kind: LocalRuntimeKind,
     pid: u32,
-) {
+) -> oneshot::Receiver<String> {
+    let (exit_sender, exited) = oneshot::channel();
     tauri::async_runtime::spawn(async move {
         while let Some(event) = events.recv().await {
             match event {
@@ -1359,12 +1384,14 @@ fn drain_bundled_runtime_events(
                             payload.signal
                         ),
                     );
+                    let _ = exit_sender.send(runtime_exit_message(payload.code, payload.signal));
                     break;
                 }
                 _ => {}
             }
         }
     });
+    exited
 }
 
 async fn start_downloaded_runtime(
@@ -1372,7 +1399,7 @@ async fn start_downloaded_runtime(
     client: &reqwest::Client,
     port: u16,
     models_dir: &Path,
-) -> Result<(), String> {
+) -> Result<oneshot::Receiver<String>, String> {
     let data_dir = runtime_dir(app)?;
     let executable_path = match runtime_executable_path(app) {
         Ok(path) if path.is_file() => path,
@@ -1380,7 +1407,7 @@ async fn start_downloaded_runtime(
         Err(err) => return Err(err),
     };
 
-    TokioCommand::new(&executable_path)
+    let mut child = TokioCommand::new(&executable_path)
         .args([
             "--host",
             "127.0.0.1",
@@ -1394,14 +1421,22 @@ async fn start_downloaded_runtime(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map(|_| ())
         .map_err(|err| {
             format!(
                 "Не удалось запустить локальный STT runtime {}: {}",
                 executable_path.display(),
                 err
             )
-        })
+        })?;
+    let (exit_sender, exited) = oneshot::channel();
+    tauri::async_runtime::spawn(async move {
+        let message = match child.wait().await {
+            Ok(status) => runtime_exit_message(status.code(), None),
+            Err(error) => format!("Не удалось получить состояние движка распознавания: {error}"),
+        };
+        let _ = exit_sender.send(message);
+    });
+    Ok(exited)
 }
 
 pub async fn ensure_runtime(
@@ -1492,41 +1527,54 @@ pub async fn ensure_runtime(
         );
     }
 
-    if let Err(err) = start_bundled_runtime(app, kind, runtime_port, &models_dir).await {
-        logger::log_info(
-            "LOCAL_STT",
-            &format!("Bundled local STT runtime unavailable: {}", err),
-        );
-        if kind == LocalRuntimeKind::Whisper {
-            start_downloaded_runtime(app, client, runtime_port, &models_dir).await?;
-        } else {
-            return Err(format!(
-                "Встроенный {} runtime пока не подключен в сборку Talkis.",
-                kind.label()
-            ));
+    let exited = match start_bundled_runtime(app, kind, runtime_port, &models_dir).await {
+        Ok(exited) => exited,
+        Err(error) if kind == LocalRuntimeKind::Whisper => {
+            logger::log_info(
+                "LOCAL_STT",
+                &format!("Bundled local STT runtime unavailable: {error}"),
+            );
+            start_downloaded_runtime(app, client, runtime_port, &models_dir).await?
         }
-    }
+        Err(error) => return Err(error),
+    };
 
-    if wait_for_local_stt(
+    match wait_for_local_stt(
         runtime_client,
         kind,
         &runtime_base_url,
         &runtime_models_url,
         Duration::from_secs(RUNTIME_START_TIMEOUT_SECS),
+        exited,
     )
     .await
     {
-        remember_runtime_endpoint(kind, runtime_base_url.clone());
-        Ok(runtime_base_url)
-    } else {
-        forget_runtime_endpoint(kind);
-        if let Err(err) = stop_stale_managed_runtime(kind, runtime_port) {
+        Ok(()) => {
+            remember_runtime_endpoint(kind, runtime_base_url.clone());
+            Ok(runtime_base_url)
+        }
+        Err(RuntimeStartupError::Exited(message)) => {
+            logger::log_error("LOCAL_STT", &message);
+            Err(message)
+        }
+        Err(RuntimeStartupError::TimedOut) => {
             logger::log_error(
                 "LOCAL_STT",
-                &format!("Failed to stop runtime after readiness timeout: {err}"),
+                &format!(
+                    "Managed local {} STT runtime readiness timed out at {runtime_base_url}",
+                    kind.label()
+                ),
             );
+            if let Err(err) = stop_stale_managed_runtime(kind, runtime_port) {
+                logger::log_error(
+                    "LOCAL_STT",
+                    &format!("Failed to stop runtime after readiness timeout: {err}"),
+                );
+            }
+            Err(format!(
+                "Движок распознавания не ответил в течение {RUNTIME_START_TIMEOUT_SECS} секунд. Повторите запуск или проверьте журнал диагностики."
+            ))
         }
-        Err("Локальный STT runtime запущен, но не успел стать доступным. Повторите установку модели через минуту.".to_string())
     }
 }
 
@@ -1538,6 +1586,28 @@ pub fn get_local_stt_default_models_dir(app: AppHandle) -> Result<String, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn incompatible_windows_runtime_reports_its_exit_instead_of_timing_out() {
+        let (sender, exited) = oneshot::channel();
+        let message = runtime_exit_message(Some(0xC000_001Du32 as i32), None);
+        assert!(message.contains("0xC000001D"));
+        assert!(message.contains("процессор"));
+        sender.send(message.clone()).unwrap();
+
+        let result = wait_for_local_stt(
+            local_runtime_http_client(),
+            LocalRuntimeKind::Whisper,
+            "http://127.0.0.1:1",
+            "http://127.0.0.1:1/v1/models",
+            Duration::ZERO,
+            exited,
+        )
+        .await;
+
+        assert_eq!(result, Err(RuntimeStartupError::Exited(message)));
+    }
 
     #[test]
     fn marker_path_sanitizes_model_ids_with_slashes() {

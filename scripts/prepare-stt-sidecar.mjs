@@ -24,6 +24,14 @@ const toolchainEnv = withWindowsToolchainPaths(process.env);
 const placeholderContents = "#!/usr/bin/env sh\nexit 1\n";
 const staticMsvcRuntimeArg = "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded";
 const dynamicMsvcRuntimeArg = "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL";
+const portableX86SttArgs = [
+  "-DTRANSCRIBE_X86_CONSERVATIVE=ON",
+  ...[
+    "NATIVE", "SSE42", "AVX", "AVX_VNNI", "AVX2", "BMI2", "FMA", "F16C",
+    "AVX512", "AVX512_VBMI", "AVX512_VNNI", "AVX512_BF16",
+    "AMX_TILE", "AMX_INT8", "AMX_BF16",
+  ].map((option) => `-DGGML_${option}=OFF`),
+];
 const commonLibraryDirectories = [
   "/lib",
   "/lib64",
@@ -245,6 +253,14 @@ function cargoBuildEnvironment(
   sourceEnv = process.env,
 ) {
   const env = { ...sourceEnv };
+  if (runtimeMode === "static" && targetTriple.startsWith("x86_64-")) {
+    // Override cached SIMD options as well as native tuning. A release runner
+    // can support instructions that would crash the bundled runtime on a PC.
+    env.TRANSCRIBE_CMAKE_ARGS = [
+      env.TRANSCRIBE_CMAKE_ARGS,
+      ...portableX86SttArgs,
+    ].filter(Boolean).join(" ");
+  }
   if (!targetTriple.includes("windows-msvc")) return env;
 
   if (runtimeMode === "static") {
@@ -282,8 +298,10 @@ function removePlaceholder(path) {
 if (process.argv.includes("--self-test")) {
   const staticEnv = cargoBuildEnvironment("x86_64-pc-windows-msvc", "static", {
     RUSTFLAGS: "",
-    TRANSCRIBE_CMAKE_ARGS: "-DTRANSCRIBE_X86_CONSERVATIVE=ON",
+    TRANSCRIBE_CMAKE_ARGS: "-DGGML_NATIVE=ON -DGGML_AVX512=ON",
   });
+  const linuxEnv = cargoBuildEnvironment("x86_64-unknown-linux-gnu", "static", {});
+  const armEnv = cargoBuildEnvironment("aarch64-apple-darwin", "static", {});
   const dynamicEnv = cargoBuildEnvironment(
     "x86_64-pc-windows-msvc",
     "dynamic",
@@ -293,6 +311,19 @@ if (process.argv.includes("--self-test")) {
       LLAMA_STATIC_CRT: "1",
     },
   );
+
+  for (const env of [staticEnv, linuxEnv]) {
+    const flags = env.TRANSCRIBE_CMAKE_ARGS.split(/\s+/);
+    for (const option of portableX86SttArgs) {
+      const name = option.split("=")[0];
+      if (flags.findLast((flag) => flag.startsWith(`${name}=`)) !== option) {
+        throw new Error(`x86 sidecar is missing the portable option ${option}`);
+      }
+    }
+  }
+  if (armEnv.TRANSCRIBE_CMAKE_ARGS || dynamicEnv.TRANSCRIBE_CMAKE_ARGS.includes("GGML_NATIVE")) {
+    throw new Error("x86 transcription options leaked into an unrelated build");
+  }
 
   if (!staticEnv.TRANSCRIBE_CMAKE_ARGS.includes(staticMsvcRuntimeArg)) {
     throw new Error(
