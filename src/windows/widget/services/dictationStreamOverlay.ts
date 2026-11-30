@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import { GIGAAM_V4 } from "../../../config/gigaamV4";
 import type { DictationStreamUpdatePayload } from "../../../lib/hotkeyEvents";
 import { logInfo } from "../../../lib/logger";
 import type { AppSettings } from "../../../lib/store";
@@ -51,8 +52,8 @@ const LOCAL_STREAMING_STT_MODELS = [
     model: "moonshine-streaming-tiny",
   },
   {
-    catalogIds: ["gigaam-v4-streaming"],
-    model: "ai-sage/GigaAM-v4-streaming",
+    catalogIds: [GIGAAM_V4.id],
+    model: GIGAAM_V4.model,
   },
   {
     catalogIds: ["gigaam-multilingual-v2-streaming"],

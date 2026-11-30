@@ -8,6 +8,7 @@ import {
   resolveOnboardingModelId,
 } from "./onboarding";
 import { ONBOARDING_STT_MODELS } from "../config/onboardingSttModels";
+import { GIGAAM_V4, resolveInstalledLocalSttModel } from "../config/gigaamV4";
 
 describe("onboarding local STT helpers", () => {
   it("normalizes casing, spacing and е/ё without removing punctuation", () => {
@@ -57,6 +58,31 @@ describe("onboarding local STT helpers", () => {
         whisperModel: "gpt-4o-transcribe",
       }),
     ).toBe("whisper-small");
+  });
+
+  it("offers one GigaAM v4 download and keeps an existing offline package usable", () => {
+    const variants = ONBOARDING_STT_MODELS.filter((model) =>
+      model.model.startsWith(GIGAAM_V4.legacyModel),
+    );
+    expect(variants.map((model) => model.model)).toEqual([GIGAAM_V4.model]);
+    expect(
+      resolveOnboardingModelId([GIGAAM_V4.legacyModel], {
+        whisperEndpoint: "http://127.0.0.1:8000",
+        whisperModel: GIGAAM_V4.legacyModel,
+      }),
+    ).toBe(GIGAAM_V4.id);
+    expect(
+      resolveInstalledLocalSttModel(
+        GIGAAM_V4.model,
+        new Set([GIGAAM_V4.legacyModel]),
+      ),
+    ).toBe(GIGAAM_V4.legacyModel);
+    expect(
+      resolveInstalledLocalSttModel(
+        GIGAAM_V4.model,
+        new Set([GIGAAM_V4.legacyModel, GIGAAM_V4.model]),
+      ),
+    ).toBe(GIGAAM_V4.model);
   });
 
   it("offers NVIDIA Nemotron first when no local model is installed", () => {

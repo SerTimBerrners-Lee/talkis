@@ -1,4 +1,5 @@
 import type { MsgKey } from "../lib/i18n";
+import { GIGAAM_V4 } from "./gigaamV4";
 
 export interface OnboardingSttModel {
   id: string;
@@ -61,17 +62,18 @@ export const ONBOARDING_STT_MODELS: OnboardingSttModel[] = [
     accuracyLabel: "onboarding.model.accuracyMedium",
   },
   {
-    id: "gigaam-v4-rnnt",
-    name: "GigaAM v4 RNN-T",
-    model: "ai-sage/GigaAM-v4",
-    descriptionKey: "models.local.gigaam-v4-rnnt.description",
-    sizeLabel: "255 MB",
+    id: GIGAAM_V4.id,
+    name: GIGAAM_V4.name,
+    model: GIGAAM_V4.model,
+    descriptionKey: GIGAAM_V4.descriptionKey,
+    sizeLabel: "252 MB",
     languageLabel: "RU/EN",
-    downloadBytes: 255_343_853,
+    downloadBytes: GIGAAM_V4.downloadBytes,
     initials: "GA",
     engineLabel: "GigaAM",
-    speedLabel: "onboarding.model.speedVeryFast",
+    speedLabel: "onboarding.model.speedFast",
     accuracyLabel: "onboarding.model.accuracyHigh",
+    supportsStreaming: true,
   },
   {
     id: "gigaam-multilingual-v2",

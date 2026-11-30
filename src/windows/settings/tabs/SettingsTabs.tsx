@@ -80,6 +80,10 @@ import { TRANSCRIPTION_STYLE_OPTIONS } from "../../../lib/transcriptionPrompts";
 import { isSummaryAvailable, generatePromptText } from "../../../lib/summarize";
 import { SETTINGS_UPDATED_EVENT } from "../../../lib/hotkeyEvents";
 import { useI18n, type MsgKey } from "../../../lib/i18n";
+import {
+  GIGAAM_V4,
+  resolveInstalledLocalSttModel,
+} from "../../../config/gigaamV4";
 import { Dropdown } from "../../../components/Dropdown";
 import { LocalSttModelCard } from "../../../components/LocalSttModelCard";
 import { ModelCardDisclosureButton } from "../../../components/ModelCardDisclosureButton";
@@ -145,6 +149,23 @@ interface LocalModelActionState {
   progress?: number;
   downloadedBytes?: number;
   totalBytes?: number;
+}
+
+interface LocalSttModelStatus {
+  label: string;
+  connectionLabel: string;
+  status:
+    | "unsupported"
+    | "deleting"
+    | "installing"
+    | "error"
+    | "selected"
+    | "installed"
+    | "idle";
+  color: string;
+  message: string | null;
+  isInstalled: boolean;
+  isSelected: boolean;
 }
 
 interface LocalModelDownloadProgressEvent {
@@ -392,27 +413,11 @@ const LOCAL_MODEL_OPTIONS: LocalModelOption[] = [
     supportsStreaming: true,
   },
   {
-    id: "gigaam-v4-rnnt",
-    name: "GigaAM v4 RNN-T",
+    id: GIGAAM_V4.id,
+    name: GIGAAM_V4.name,
+    model: GIGAAM_V4.model,
+    downloadBytes: GIGAAM_V4.downloadBytes,
     description: "Локальная диктовка на русском и английском.",
-    model: "ai-sage/GigaAM-v4",
-    engineLabel: "GigaAM",
-    runtime: "Talkis Local / ONNX Runtime",
-    runtimeKind: "whisper",
-    size: "0.24B",
-    speed: "очень быстро",
-    accuracy: "высокая",
-    languageLabel: "2",
-    initials: "GA",
-    accent: "#111827",
-    runtimeReady: true,
-    downloadBytes: 255_343_853,
-  },
-  {
-    id: "gigaam-v4-streaming",
-    name: "GigaAM v4 Streaming",
-    description: "Показывает текст во время диктовки на русском и английском.",
-    model: "ai-sage/GigaAM-v4-streaming",
     engineLabel: "GigaAM",
     runtime: "Talkis Local / ONNX Runtime",
     runtimeKind: "whisper",
@@ -423,7 +428,6 @@ const LOCAL_MODEL_OPTIONS: LocalModelOption[] = [
     initials: "GA",
     accent: "#111827",
     runtimeReady: true,
-    downloadBytes: 251_744_015,
     supportsStreaming: true,
   },
   {
@@ -786,8 +790,7 @@ const LOCAL_MODEL_DESCRIPTION_KEYS: Record<string, MsgKey> = {
     "models.local.moonshine-streaming-small.description",
   "qwen3-asr-06b": "models.local.qwen3-asr-06b.description",
   "gigaam-v3-e2e-rnnt": "models.local.gigaam-v3-e2e-rnnt.description",
-  "gigaam-v4-rnnt": "models.local.gigaam-v4-rnnt.description",
-  "gigaam-v4-streaming": "models.local.gigaam-v4-streaming.description",
+  [GIGAAM_V4.id]: GIGAAM_V4.descriptionKey,
   "gigaam-multilingual-v2": "models.local.gigaam-multilingual-v2.description",
   "gigaam-multilingual-v2-streaming":
     "models.local.gigaam-multilingual-v2-streaming.description",
@@ -3188,12 +3191,12 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
       resetInstallState();
     };
 
-    const handleSelectLocalMode = () => {
+    const handleSelectLocalMode = (): void => {
       const preferredModel =
         LOCAL_MODEL_OPTIONS.find(
           (model) =>
             model.purpose !== "diarization" &&
-            localInstalledModelSet.has(model.model),
+            resolveInstalledLocalSttModel(model.model, localInstalledModelSet),
         ) ||
         LOCAL_MODEL_OPTIONS.find(
           (model) =>
@@ -3209,7 +3212,9 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
         localModelModeSettingsPatch(
           {
             endpoint: getLocalModelEndpoint(preferredModel),
-            model: preferredModel.model,
+            model:
+              resolveInstalledLocalSttModel(preferredModel.model, localInstalledModelSet) ||
+              preferredModel.model,
           },
           buildActiveApiAdapterSnapshot(),
         ),
@@ -3308,7 +3313,10 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
       });
     };
 
-    const getLocalModelStatus = (model: LocalModelOption) => {
+    const getLocalModelStatus = (
+      model: LocalModelOption,
+      installedModel: string | undefined,
+    ): LocalSttModelStatus => {
       const actionState = localModelActionStates[model.id];
       const cachedState = settings.localModels?.[model.id];
       const isPlatformSupported =
@@ -3316,11 +3324,11 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
         model.runtimeKind === "diarization" ||
         desktopPlatform === "macos";
       const isRuntimeReady = model.runtimeReady === true && isPlatformSupported;
-      const isInstalled =
-        isRuntimeReady && localInstalledModelSet.has(model.model);
+      const isInstalled = isRuntimeReady && Boolean(installedModel);
+      const isCurrentPackageInstalled = isInstalled && installedModel === model.model;
       const isSelected =
         activeModelMode === "local" &&
-        localSttTargetModel === model.model &&
+        localSttTargetModel === installedModel &&
         isInstalled;
 
       if (!isRuntimeReady) {
@@ -3360,7 +3368,7 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
       }
 
       if (
-        !isInstalled &&
+        !isCurrentPackageInstalled &&
         (actionState?.status === "installing" ||
           cachedState?.status === "downloading")
       ) {
@@ -3369,6 +3377,21 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
           connectionLabel: "",
           status: "installing" as const,
           color: "var(--text-hi)",
+          message: actionState?.message || cachedState?.message || null,
+          isInstalled,
+          isSelected,
+        };
+      }
+
+      if (
+        !isCurrentPackageInstalled &&
+        (actionState?.status === "error" || cachedState?.status === "error")
+      ) {
+        return {
+          label: t("models.adapterStatus.error"),
+          connectionLabel: t("models.local.prepareFailed"),
+          status: "error" as const,
+          color: "var(--error-bright)",
           message: actionState?.message || cachedState?.message || null,
           isInstalled,
           isSelected,
@@ -3393,18 +3416,6 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
           connectionLabel: "",
           status: "installed" as const,
           color: "var(--success-bright)",
-          message: actionState?.message || cachedState?.message || null,
-          isInstalled,
-          isSelected,
-        };
-      }
-
-      if (actionState?.status === "error" || cachedState?.status === "error") {
-        return {
-          label: t("models.adapterStatus.error"),
-          connectionLabel: t("models.local.prepareFailed"),
-          status: "error" as const,
-          color: "var(--error-bright)",
           message: actionState?.message || cachedState?.message || null,
           isInstalled,
           isSelected,
@@ -3857,7 +3868,9 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
       }
     };
 
-    const handleDeleteLocalSttModel = async (model: LocalModelOption) => {
+    const handleDeleteLocalSttModel = async (
+      model: LocalModelOption,
+    ): Promise<void> => {
       setPendingDeleteModel(null);
       optimisticLocalInstalledModelsRef.current.delete(model.model);
       setLocalModelActionStates((prev) => ({
@@ -3900,6 +3913,14 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
           setLocalInstalledModels((prev) =>
             prev.filter((id) => id !== model.model),
           );
+          if (
+            model.model === GIGAAM_V4.model &&
+            activeModelMode === "local" &&
+            settings.whisperModel === model.model &&
+            localInstalledModelSet.has(GIGAAM_V4.legacyModel)
+          ) {
+            update({ whisperModel: GIGAAM_V4.legacyModel });
+          }
           await refreshLocalInstalledModels();
         }
       } catch (err) {
@@ -4922,10 +4943,23 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                       if (model.id !== "gigaam-v3-e2e-rnnt") return true;
 
                       return localInstalledModelSet.has(model.model) &&
-                        (settings.whisperModel === model.model || !localInstalledModelSet.has("ai-sage/GigaAM-v4"));
+                        (settings.whisperModel === model.model ||
+                          !resolveInstalledLocalSttModel(
+                            GIGAAM_V4.model,
+                            localInstalledModelSet,
+                          )
+                        );
                     }).map((model) => {
                       const isExpanded = expandedLocalModel === model.id;
-                      const modelStatus = getLocalModelStatus(model);
+                      const installedModel = resolveInstalledLocalSttModel(
+                        model.model,
+                        localInstalledModelSet,
+                      );
+                      const canUpgrade = installedModel === GIGAAM_V4.legacyModel;
+                      const activePackage = canUpgrade
+                        ? { ...model, model: GIGAAM_V4.legacyModel }
+                        : model;
+                      const modelStatus = getLocalModelStatus(model, installedModel);
                       const modelActionState = localModelActionStates[model.id];
                       const isRuntimeReady =
                         modelStatus.status !== "unsupported" &&
@@ -4956,7 +4990,9 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                           key={model.id}
                           name={model.name}
                           description={t(
-                            LOCAL_MODEL_DESCRIPTION_KEYS[model.id],
+                            canUpgrade
+                              ? "models.local.gigaam-v4-rnnt.description"
+                              : LOCAL_MODEL_DESCRIPTION_KEYS[model.id],
                           )}
                           recommendedLabel={
                             model.recommended
@@ -4995,7 +5031,7 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                             accuracyTitle: t("models.stat.accuracyTitle", {
                               value: translateAccuracyValue(model.accuracy),
                             }),
-                            streamingLabel: model.supportsStreaming
+                            streamingLabel: model.supportsStreaming && !canUpgrade
                               ? t("models.stat.streaming")
                               : undefined,
                           }}
@@ -5046,7 +5082,9 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                               {canSelect && !modelStatus.isSelected && (
                                 <button
                                   type="button"
-                                  onClick={() => handleSelectLocalModel(model)}
+                                  onClick={() =>
+                                    handleSelectLocalModel(activePackage)
+                                  }
                                   style={{
                                     padding: "9px 12px",
                                     borderRadius: 10,
@@ -5072,7 +5110,7 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                                   type="button"
                                   onClick={() => {
                                     if (isDownloaded) {
-                                      setPendingDeleteModel(model);
+                                      setPendingDeleteModel(activePackage);
                                       return;
                                     }
 
@@ -5117,6 +5155,19 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                                         : t("models.common.unavailable")}
                                     </>
                                   )}
+                                </button>
+                              )}
+
+                              {canUpgrade && !isInstallDisabled && (
+                                <button
+                                  type="button"
+                                  className="btn btn-primary"
+                                  onClick={() =>
+                                    void handleInstallLocalSttModel(model)
+                                  }
+                                >
+                                  <IconDownload size={14} stroke={2.2} />
+                                  {t("models.local.gigaam-v4.upgrade")}
                                 </button>
                               )}
 

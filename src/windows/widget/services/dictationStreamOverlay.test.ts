@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { GIGAAM_V4 } from "../../../config/gigaamV4";
+import { resolveBatchTranscriptionModel } from "./transcriptionModel";
 import {
   createCallLiveDictationOptions,
   createNativeLiveDictationOptions,
@@ -166,6 +168,23 @@ describe("dictation stream overlay state", () => {
       ).toBeNull();
     },
   );
+
+  test("uses the same GigaAM v4 download with or without live preview", () => {
+    const settings = {
+      useOwnKey: true,
+      whisperEndpoint: "http://127.0.0.1:8000",
+      whisperModel: GIGAAM_V4.model,
+      language: "ru",
+      realtimeTranscriptionEnabled: true,
+    } as AppSettings;
+    const batchSettings = { ...settings, realtimeTranscriptionEnabled: false };
+
+    expect(createNativeLiveDictationOptions(settings, "live")?.model).toBe(
+      GIGAAM_V4.model,
+    );
+    expect(createNativeLiveDictationOptions(batchSettings, "batch")).toBeNull();
+    expect(resolveBatchTranscriptionModel(batchSettings)).toBe(GIGAAM_V4.model);
+  });
 
   test("uses an installed streaming model for call preview when the final local model is batch-only", () => {
     const settings = {

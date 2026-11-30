@@ -3,6 +3,7 @@ import {
   ONBOARDING_STT_MODELS,
   type OnboardingSttModel,
 } from "../config/onboardingSttModels";
+import { GIGAAM_V4, resolveInstalledLocalSttModel } from "../config/gigaamV4";
 import type { AppSettings, AppSettingsPatch } from "./store";
 
 export const ONBOARDING_LOCAL_STT_ENDPOINT = "http://127.0.0.1:8000";
@@ -37,14 +38,18 @@ export function resolveOnboardingModelId(
     settings.whisperEndpoint || "",
   );
   const activeModel = ONBOARDING_STT_MODELS.find(
-    (model) => model.model === settings.whisperModel,
+    (model) =>
+      model.model === settings.whisperModel ||
+      (model.model === GIGAAM_V4.model &&
+        settings.whisperModel === GIGAAM_V4.legacyModel),
   );
   if (localEndpoint && activeModel) {
     return activeModel.id;
   }
 
+  const installedSet = new Set(installedModels);
   const installed = ONBOARDING_STT_MODELS.find((model) =>
-    installedModels.includes(model.model),
+    resolveInstalledLocalSttModel(model.model, installedSet),
   );
   return installed?.id || DEFAULT_ONBOARDING_STT_MODEL_ID;
 }

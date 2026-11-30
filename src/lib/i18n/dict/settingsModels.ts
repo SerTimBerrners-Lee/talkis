@@ -383,12 +383,16 @@ export const settingsModels = {
     en: "A Russian ASR model with punctuation and text normalization for high-quality local dictation.",
   },
   "models.local.gigaam-v4-rnnt.description": {
-    ru: "Локальная диктовка на русском и английском. Текст с пунктуацией появляется после записи.",
-    en: "Local dictation in Russian and English, with punctuation after recording.",
+    ru: "Локальная диктовка на русском и английском. Обновите модель, чтобы видеть текст во время речи.",
+    en: "Local dictation in Russian and English. Update the model to see text as you speak.",
   },
   "models.local.gigaam-v4-streaming.description": {
-    ru: "Показывает текст во время диктовки на русском и английском.",
-    en: "Shows text as you dictate in Russian and English.",
+    ru: "Локальная диктовка на русском и английском с показом текста во время речи.",
+    en: "Local dictation in Russian and English with live text as you speak.",
+  },
+  "models.local.gigaam-v4.upgrade": {
+    ru: "Обновить",
+    en: "Update",
   },
   "models.local.gigaam-multilingual-v2.description": {
     ru: "Локальное распознавание на 21 языке, включая казахский, узбекский и татарский. Текст появляется после записи.",
