@@ -50,6 +50,14 @@ const LOCAL_STREAMING_STT_MODELS = [
     catalogIds: ["moonshine-streaming-tiny"],
     model: "moonshine-streaming-tiny",
   },
+  {
+    catalogIds: ["gigaam-v4-streaming"],
+    model: "ai-sage/GigaAM-v4-streaming",
+  },
+  {
+    catalogIds: ["gigaam-multilingual-v2-streaming"],
+    model: "ai-sage/GigaAM-Multilingual-v2-streaming",
+  },
 ] as const;
 const STREAMING_LOCAL_STT_MODELS = new Set<string>(
   LOCAL_STREAMING_STT_MODELS.map((candidate) => candidate.model),
@@ -91,7 +99,7 @@ export function resolveLiveDictationRuntimeEndpoint(
 
 export async function warmUpLiveDictationRuntime(
   settings: AppSettings,
-  requiredModel?: string,
+  options?: { requiredModel?: string; preloadSelectedModel?: boolean },
 ): Promise<string | null> {
   if (!isManagedLocalSttEndpoint(settings.whisperEndpoint || "")) {
     return null;
@@ -108,6 +116,10 @@ export async function warmUpLiveDictationRuntime(
       whisper_api_key: settings.whisperApiKey || null,
       whisper_endpoint: settings.whisperEndpoint || null,
       local_models_dir: settings.localModelsDir || null,
+      preload_model:
+        options?.preloadSelectedModel && isLocalSttStreamingEnabled(settings)
+          ? settings.whisperModel
+          : null,
     },
   });
 
@@ -118,6 +130,8 @@ export async function warmUpLiveDictationRuntime(
   if (!result.success) {
     throw new Error(result.message || "Local STT runtime is unavailable");
   }
+
+  const requiredModel = options?.requiredModel;
   if (
     requiredModel &&
     !result.models.some(

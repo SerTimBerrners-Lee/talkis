@@ -235,7 +235,8 @@ Rules:
 - File transcription should also skip ffmpeg for ready WAV files that fit into one STT request.
 - GigaAM v3 E2E RNNT is a non-streaming, short-form model. Keep ordinary dictation on the batch path and split file transcription into chunks no longer than 25 seconds.
 - GigaAM v4 RNN-T and GigaAM Multilingual v2 use ONNX Runtime on the CPU after recording. They share the same WAV input, use the formatted decoder output, and handle at most 30 seconds per inference. Their packaged decoder does not report alignment timestamps.
-- Installing either GigaAM ONNX model verifies the size and SHA-256 of every file. The model only appears as installed once the sidecar runs both graphs successfully. Keep an installed v3 usable during and after a failed or cancelled v4 installation. The settings screen switches models only after the installer returns success.
+- GigaAM v4 Streaming and GigaAM Multilingual v2 Streaming use separate, verified ONNX packages. Each recording keeps its own audio overlap, encoder cache, and decoder state. It publishes cumulative draft text through the existing live dictation events and processes buffered audio before publishing the final text. A saved recording can also be recognized with the same model when the live connection fails.
+- Installing a GigaAM ONNX model verifies the size and SHA-256 of every model file. Multilingual v2 Streaming downloads a pinned [ONNX archive](https://huggingface.co/Tdhdcd/gigaam-multilingual-v2-rnnt-stream-int8-onnx/tree/286bde65b08e42a7219a9c46b0dc4f7636703fa1) and extracts the required graphs. The model only appears as installed once the sidecar verifies it can run. Keep an installed v3 usable during and after a failed or cancelled v4 installation. The settings screen switches models only after the installer returns success.
 - GigaAM ONNX weights are based on the [GigaAM project](https://github.com/salute-developers/GigaAM) with packages from [ai-babai/gigaam-onnx](https://github.com/ai-babai/gigaam-onnx). See their model cards and notices for MIT and Apache 2.0 attribution. Talkis pins both package revisions. ONNX Runtime 1.23.2 is downloaded separately with its license and third-party notices, without installing Python for the user.
 - ffmpeg remains the correct path for arbitrary audio/video, WebM/Opus, MP3/M4A/MP4, diarization prep, and chunking.
 
@@ -349,7 +350,7 @@ must never block an audio callback. A realtime failure is non-fatal: audio
 capture continues and the user sees that the saved recording is still safe.
 
 After stop, the normal file pipeline transcribes both saved tracks and replaces
-the draft with the reconciled result. Batch-only models such as GigaAM skip the
+the draft with the reconciled result. Batch-only models such as GigaAM v3 skip the
 live step and use this same stop-time path. On startup, manifests left in
 `starting` or `recording` state are recovered, WAV sizes are repaired from the
 durable file tail, and the latest saved transcript draft is restored to history.

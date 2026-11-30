@@ -539,7 +539,9 @@ export function Widget() {
 
     void getSettings({ reload: true })
       .then(async (settings) => {
-        const runtimeEndpoint = await warmUpLiveDictationRuntime(settings);
+        const runtimeEndpoint = await warmUpLiveDictationRuntime(settings, {
+          preloadSelectedModel: true,
+        });
         if (!runtimeEndpoint) return;
 
         await logInfo(
@@ -1013,7 +1015,7 @@ export function Widget() {
         try {
           const runtimeEndpoint = await warmUpLiveDictationRuntime(
             settings,
-            micLiveOptions.model,
+            { requiredModel: micLiveOptions.model },
           );
           if (runtimeEndpoint) {
             micLiveOptions = {

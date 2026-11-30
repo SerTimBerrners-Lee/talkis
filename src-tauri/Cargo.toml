@@ -54,6 +54,7 @@ hound = "3.5.1"
 ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "load-dynamic", "api-23"] }
 rustfft = "6"
 sentencepiece-rs = "0.2.2"
+tar = { version = "0.4.45", default-features = false }
 zip = { version = "4.6.1", default-features = false, features = ["deflate-flate2"] }
 tauri-plugin-dialog = "2"
 handy-keys = "0.2.4"

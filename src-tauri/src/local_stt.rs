@@ -20,8 +20,9 @@ const WHISPER_RUNTIME_NAME: &str = "talkis-stt";
 const DIARIZATION_RUNTIME_NAME: &str = "talkis-diarize";
 #[path = "local_stt/gigaam_install.rs"]
 mod gigaam_install;
+pub(crate) use gigaam_install::verify_model as verify_gigaam_model;
 
-const WHISPER_RUNTIME_API_VERSION: u32 = 4;
+const WHISPER_RUNTIME_API_VERSION: u32 = 5;
 const DEFAULT_RUNTIME_MANIFEST_URL: &str = "https://talkis.ru/downloads/talkis-stt/manifest.json";
 pub const MODEL_DOWNLOAD_PROGRESS_EVENT: &str = "local-stt-model-download-progress";
 pub const LOCAL_DIARIZATION_MODEL_ID: &str = "sherpa-diarization-pyannote-titanet-int8";

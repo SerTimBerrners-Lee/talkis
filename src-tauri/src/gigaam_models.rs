@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
 pub const V4_ID: &str = "ai-sage/GigaAM-v4";
+pub const V4_STREAMING_ID: &str = "ai-sage/GigaAM-v4-streaming";
 pub const MULTILINGUAL_ID: &str = "ai-sage/GigaAM-Multilingual-v2";
+pub const MULTILINGUAL_STREAMING_ID: &str = "ai-sage/GigaAM-Multilingual-v2-streaming";
 
 pub struct Asset {
     pub suffix: &'static str,
@@ -13,21 +15,41 @@ pub struct GigaamModel {
     pub id: &'static str,
     pub prefix: &'static str,
     pub source: &'static str,
-    pub assets: [Asset; 4],
+    pub assets: &'static [Asset],
+    pub archive: Option<Archive>,
 }
+
+pub struct Archive {
+    pub url: &'static str,
+    pub bytes: u64,
+    pub sha256: &'static str,
+    // (Name in the archive, suffix of the local file.)
+    pub members: &'static [(&'static str, &'static str)],
+}
+
+const V4_SOURCE: &str =
+    "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/b383b237364db47ff2e0682cde51be5396c97b7b/rnnt/";
+const MULTILINGUAL_SOURCE: &str =
+    "https://huggingface.co/ai-babai/gigaam-multilingual-v2-onnx/resolve/a9885c32af82df8fc72f0659c9bab5599e566290/";
 
 const MEL: Asset = Asset {
     suffix: "_mel.npz",
     bytes: 43_014,
     sha256: "8c6fe983296b38324dc41bff809d65dd9199d064f7873936d0b9e71f2e53784d",
 };
+const MULTILINGUAL_TOKENIZER: Asset = Asset {
+    suffix: "_e2e_tokenizer.model",
+    bytes: 54_214,
+    sha256: "3b049685e51a893350452f31613b47f4bd7640857f53facdf32266de82df3c0a",
+};
 
 pub const MODELS: &[GigaamModel] = &[
     GigaamModel {
         id: V4_ID,
         prefix: "v4_rnnt",
-        source: "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/b383b237364db47ff2e0682cde51be5396c97b7b/rnnt/",
-        assets: [
+        source: V4_SOURCE,
+        archive: None,
+        assets: &[
             Asset {
                 suffix: "_encoder.int8.onnx",
                 bytes: 242_532_777,
@@ -47,10 +69,45 @@ pub const MODELS: &[GigaamModel] = &[
         ],
     },
     GigaamModel {
+        id: V4_STREAMING_ID,
+        prefix: "v4_rnnt_640ms",
+        source: "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/868283a297ad4a85b73ad06a080950d0e0aec07e/rnnt-streaming-640ms/",
+        archive: None,
+        assets: &[
+            Asset {
+                suffix: "_stream_step.int8.onnx",
+                bytes: 241_144_602,
+                sha256: "c0eb2185b884ceaef5f0ab79d01f6032591577f1aabbf04b85e7e157436ed69c",
+            },
+            Asset {
+                suffix: "_stream_frontend.onnx",
+                bytes: 3_228_803,
+                sha256: "ace0f495c4f57cf8c09e1c961e7b811693b26066627bd7e2dddb46548fe2a570",
+            },
+            Asset {
+                suffix: "_e2e_decoder.onnx",
+                bytes: 4_599_971,
+                sha256: "9d670e5d65660991c9b4bc634ebbbb1833b7ae2e591bcdf02b64087742fc9012",
+            },
+            Asset {
+                suffix: "_e2e_joint.onnx",
+                bytes: 2_712_939,
+                sha256: "2562c6928dddd340910e8fec75094417d7cbadea7dcea7d4df99892397a19cff",
+            },
+            Asset {
+                suffix: "_e2e_tokenizer.model",
+                bytes: 14_686,
+                sha256: "f547bcb38e071694ef1ddb25d9d40c86b4ab88cd0b16ab9fd52f27dd52c48e39",
+            },
+            MEL,
+        ],
+    },
+    GigaamModel {
         id: MULTILINGUAL_ID,
         prefix: "multilingual_v2_rnnt",
-        source: "https://huggingface.co/ai-babai/gigaam-multilingual-v2-onnx/resolve/a9885c32af82df8fc72f0659c9bab5599e566290/",
-        assets: [
+        source: MULTILINGUAL_SOURCE,
+        archive: None,
+        assets: &[
             Asset {
                 suffix: "_encoder.int8.onnx",
                 bytes: 787_823_851,
@@ -61,11 +118,47 @@ pub const MODELS: &[GigaamModel] = &[
                 bytes: 23_009_508,
                 sha256: "7cba5f1245f9c14d2b9ec70c33d49b83babd864bb6753e8b6031dd4d7f1e80cc",
             },
+            MULTILINGUAL_TOKENIZER,
+            MEL,
+        ],
+    },
+    GigaamModel {
+        id: MULTILINGUAL_STREAMING_ID,
+        prefix: "multilingual_v2_rnnt_streaming",
+        source: MULTILINGUAL_SOURCE,
+        archive: Some(Archive {
+            url: "https://huggingface.co/Tdhdcd/gigaam-multilingual-v2-rnnt-stream-int8-onnx/resolve/286bde65b08e42a7219a9c46b0dc4f7636703fa1/gigaam-multilingual-v2-rnnt-stream-int8.tar",
+            bytes: 801_853_440,
+            sha256: "006c5ea1cc30d14e89745f9395b5ee6fcd4b0bf0296dad5d4f2750b95ee55e96",
+            members: &[
+                ("frontend.onnx", "_stream_frontend.onnx"),
+                ("step.onnx", "_stream_step.int8.onnx"),
+                ("decoder.onnx", "_e2e_decoder.onnx"),
+                ("joint.onnx", "_e2e_joint.onnx"),
+            ],
+        }),
+        assets: &[
             Asset {
-                suffix: "_e2e_tokenizer.model",
-                bytes: 54_214,
-                sha256: "3b049685e51a893350452f31613b47f4bd7640857f53facdf32266de82df3c0a",
+                suffix: "_stream_frontend.onnx",
+                bytes: 8_688_958,
+                sha256: "c4e85b42315dce85fd0edb2284783d2842e6ba6dc510cabd5b8b167399e108bd",
             },
+            Asset {
+                suffix: "_stream_step.int8.onnx",
+                bytes: 777_795_412,
+                sha256: "4dc80613ab8e6a1591c05de63450fd991b8388be4a2decc958136741f7788ef9",
+            },
+            Asset {
+                suffix: "_e2e_decoder.onnx",
+                bytes: 8_442_532,
+                sha256: "700cb6ba63077e27810a5f686c610063109684f24f72cba880beacac771a338d",
+            },
+            Asset {
+                suffix: "_e2e_joint.onnx",
+                bytes: 6_895_188,
+                sha256: "da60fae34213c6da2c747c7baeef693747994c2b0c71bc575925261fbdc90085",
+            },
+            MULTILINGUAL_TOKENIZER,
             MEL,
         ],
     },
@@ -92,6 +185,20 @@ pub fn runtime_directory(models: &Path) -> PathBuf {
 }
 
 impl GigaamModel {
+    pub fn supports_streaming(&self) -> bool {
+        matches!(self.id, V4_STREAMING_ID | MULTILINGUAL_STREAMING_ID)
+    }
+
+    pub fn asset_url(&self, asset: &Asset) -> String {
+        if self.id == MULTILINGUAL_STREAMING_ID {
+            return format!("{MULTILINGUAL_SOURCE}multilingual_v2_rnnt{}", asset.suffix);
+        }
+        if self.id == V4_STREAMING_ID && asset.suffix == MEL.suffix {
+            return format!("{V4_SOURCE}v4_rnnt{}", MEL.suffix);
+        }
+        format!("{}{}{}", self.source, self.prefix, asset.suffix)
+    }
+
     pub fn path(&self, models: &Path, suffix: &str) -> PathBuf {
         models
             .join(self.prefix)
@@ -129,20 +236,39 @@ mod tests {
     fn downloaded_files_only_become_selectable_after_the_exact_model_is_verified() {
         let root = tempfile::tempdir().unwrap();
         let models = root.path();
+        const TEST_ASSETS: &[Asset] = &[
+            Asset {
+                suffix: "_encoder",
+                bytes: 1,
+                sha256: "",
+            },
+            Asset {
+                suffix: "_decoder",
+                bytes: 1,
+                sha256: "",
+            },
+            Asset {
+                suffix: "_tokenizer",
+                bytes: 1,
+                sha256: "",
+            },
+            Asset {
+                suffix: "_frontend",
+                bytes: 1,
+                sha256: "",
+            },
+        ];
         let model = GigaamModel {
             id: V4_ID,
             prefix: "v4_rnnt",
             source: "",
-            assets: ["_encoder", "_decoder", "_tokenizer", "_frontend"].map(|suffix| Asset {
-                suffix,
-                bytes: 1,
-                sha256: "",
-            }),
+            archive: None,
+            assets: TEST_ASSETS,
         };
         fs::create_dir(models.join(model.prefix)).unwrap();
         fs::create_dir(runtime_directory(models)).unwrap();
         fs::write(runtime_directory(models).join(runtime_library_name()), b"1").unwrap();
-        for asset in &model.assets {
+        for asset in model.assets {
             fs::write(model.path(models, asset.suffix), b"1").unwrap();
         }
         assert!(model.files_available(models));

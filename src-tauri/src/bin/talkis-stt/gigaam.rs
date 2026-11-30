@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use ort::session::{builder::GraphOptimizationLevel, Session};
@@ -11,33 +11,61 @@ use sentencepiece_rs::SentencePieceProcessor;
 
 use crate::gigaam_models::{self, GigaamModel, MULTILINGUAL_ID};
 
-const WINDOW: usize = 320;
-const HOP: usize = 160;
-const MEL_BINS: usize = 64;
+pub(super) const WINDOW: usize = 320;
+pub(super) const HOP: usize = 160;
+pub(super) const MEL_BINS: usize = 64;
 const MAX_SEGMENT_SAMPLES: usize = 30 * 16_000;
 const LANGUAGES: &[&str] = &[
     "auto", "ru", "en", "kk", "ky", "uz", "be", "fr", "es", "ba", "ka", "hy", "ro", "tk", "az",
     "tg", "de", "it", "nl", "pl", "pt", "tt",
 ];
 
+pub(super) fn language_vector(language: &str) -> Result<Tensor<f32>, String> {
+    let hint = language
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("auto")
+        .to_ascii_lowercase();
+    let hint = if hint == "kz" { "kk" } else { &hint };
+    let slot = LANGUAGES.iter().position(|code| *code == hint).unwrap_or(0);
+    let mut vector = vec![0.0_f32; 32];
+    vector[slot] = 1.0;
+    Tensor::from_array(([1, 32], vector)).map_err(error)
+}
+
 struct Recognizer {
     model: &'static GigaamModel,
-    window: Vec<f32>,
-    filterbank: Vec<f32>,
-    fft: Arc<dyn Fft<f32>>,
+    mel: MelFrontend,
     encoder: Session,
     decoder: Session,
     tokenizer: SentencePieceProcessor,
 }
 
-static RUNTIME: OnceLock<()> = OnceLock::new();
+pub(super) struct MelFrontend {
+    window: Vec<f32>,
+    filterbank: Vec<f32>,
+    fft: Arc<dyn Fft<f32>>,
+}
+
+static RUNTIME: Mutex<bool> = Mutex::new(false);
 static RECOGNIZER: Mutex<Option<Recognizer>> = Mutex::new(None);
 
 fn error(err: impl std::fmt::Display) -> String {
     err.to_string()
 }
 
-fn load_session(path: &Path) -> Result<Session, String> {
+pub(super) fn init_runtime(models: &Path) -> Result<(), String> {
+    let mut initialized = RUNTIME.lock().map_err(error)?;
+    if !*initialized {
+        let runtime =
+            gigaam_models::runtime_directory(models).join(gigaam_models::runtime_library_name());
+        ort::init_from(runtime).map_err(error)?.commit();
+        *initialized = true;
+    }
+    Ok(())
+}
+
+pub(super) fn load_session(path: &Path) -> Result<Session, String> {
     Session::builder()
         .map_err(error)?
         .with_log_level(ort::logging::LogLevel::Error)
@@ -91,18 +119,9 @@ fn read_frontend_array(
     Ok(values)
 }
 
-impl Recognizer {
-    fn load(models: &Path, model: &'static GigaamModel) -> Result<Self, String> {
-        if RUNTIME.get().is_none() {
-            let runtime = gigaam_models::runtime_directory(models)
-                .join(gigaam_models::runtime_library_name());
-            ort::init_from(runtime).map_err(error)?.commit();
-            let _ = RUNTIME.set(());
-        }
-
-        let mut frontend =
-            zip::ZipArchive::new(File::open(model.path(models, "_mel.npz")).map_err(error)?)
-                .map_err(error)?;
+impl MelFrontend {
+    pub(super) fn load(path: &Path) -> Result<Self, String> {
+        let mut frontend = zip::ZipArchive::new(File::open(path).map_err(error)?).map_err(error)?;
         let window = read_frontend_array(&mut frontend, "window.npy", "'shape': (320,)", WINDOW)?;
         let filterbank = read_frontend_array(
             &mut frontend,
@@ -111,23 +130,14 @@ impl Recognizer {
             (WINDOW / 2 + 1) * MEL_BINS,
         )?;
 
-        let encoder = load_session(&model.path(models, "_encoder.int8.onnx"))?;
-        let decoder = load_session(&model.path(models, "_advance.onnx"))?;
-        let tokenizer = SentencePieceProcessor::open(model.path(models, "_e2e_tokenizer.model"))
-            .map_err(error)?;
-
         Ok(Self {
-            model,
             window,
             filterbank,
             fft: FftPlanner::new().plan_fft_forward(WINDOW),
-            encoder,
-            decoder,
-            tokenizer,
         })
     }
 
-    fn features(&self, audio: &[f32]) -> (usize, Vec<f32>) {
+    pub(super) fn features(&self, audio: &[f32]) -> (usize, Vec<f32>) {
         let frames = 1 + audio.len().saturating_sub(WINDOW) / HOP;
         let mut features = vec![0.0; MEL_BINS * frames];
         let mut spectrum = [Complex32::default(); WINDOW];
@@ -154,22 +164,32 @@ impl Recognizer {
 
         (frames, features)
     }
+}
+
+impl Recognizer {
+    fn load(models: &Path, model: &'static GigaamModel) -> Result<Self, String> {
+        init_runtime(models)?;
+        let mel = MelFrontend::load(&model.path(models, "_mel.npz"))?;
+        let encoder = load_session(&model.path(models, "_encoder.int8.onnx"))?;
+        let decoder = load_session(&model.path(models, "_advance.onnx"))?;
+        let tokenizer = SentencePieceProcessor::open(model.path(models, "_e2e_tokenizer.model"))
+            .map_err(error)?;
+
+        Ok(Self {
+            model,
+            mel,
+            encoder,
+            decoder,
+            tokenizer,
+        })
+    }
 
     fn recognize_segment(&mut self, audio: &[f32], language: &str) -> Result<String, String> {
-        let (frames, features) = self.features(audio);
+        let (frames, features) = self.mel.features(audio);
         let features = Tensor::from_array(([1, MEL_BINS, frames], features)).map_err(error)?;
         let lengths = Tensor::from_array(([1], vec![frames as i64])).map_err(error)?;
         let encoded = if self.model.id == MULTILINGUAL_ID {
-            let hint = language
-                .split(['-', '_'])
-                .next()
-                .unwrap_or("auto")
-                .to_ascii_lowercase();
-            let hint = if hint == "kz" { "kk" } else { &hint };
-            let mut vector = vec![0.0_f32; 32];
-            let slot = LANGUAGES.iter().position(|code| *code == hint).unwrap_or(0);
-            vector[slot] = 1.0;
-            let vector = Tensor::from_array(([1, 32], vector)).map_err(error)?;
+            let vector = language_vector(language)?;
             self.encoder.run(ort::inputs![features, lengths, vector])
         } else {
             self.encoder.run(ort::inputs![features, lengths])

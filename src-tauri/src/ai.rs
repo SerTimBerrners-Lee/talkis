@@ -2289,6 +2289,7 @@ pub struct ListSttModelsRequest {
     pub whisper_api_key: Option<String>,
     pub whisper_endpoint: Option<String>,
     pub local_models_dir: Option<String>,
+    pub preload_model: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2413,6 +2414,14 @@ pub async fn warm_up_local_stt_runtime(
             .await?;
     let mut models = local_stt::installed_model_ids(&app, req.local_models_dir.as_deref())?;
     models.sort();
+    if let Some(model) = req
+        .preload_model
+        .as_deref()
+        .and_then(crate::gigaam_models::find)
+        .filter(|model| model.supports_streaming() && models.iter().any(|id| id == model.id))
+    {
+        local_stt::verify_gigaam_model(&runtime_base_url, model).await?;
+    }
 
     Ok(ListSttModelsResult {
         success: true,

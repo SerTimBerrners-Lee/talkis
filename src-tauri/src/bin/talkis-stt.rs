@@ -19,9 +19,11 @@ mod gigaam;
 #[allow(dead_code)] // Shared download metadata is used by the app, not the sidecar.
 #[path = "../gigaam_models.rs"]
 mod gigaam_models;
+#[path = "talkis-stt/gigaam_stream.rs"]
+mod gigaam_stream;
 
 const SERVER_NAME: &str = "talkis-stt";
-const RUNTIME_API_VERSION: u32 = 4;
+const RUNTIME_API_VERSION: u32 = 5;
 const MAX_REQUEST_BYTES: usize = 128 * 1024 * 1024;
 const WHISPER_RUN_EXT_KIND: u32 = 0x4E524857;
 const PARAKEET_STREAM_EXT_KIND: u32 = 0x54534B50;
@@ -492,7 +494,11 @@ fn route_request(request: &HttpRequest, config: &RuntimeConfig) -> (u16, String)
                 .ok()
                 .and_then(|json| gigaam_models::find(json["model"].as_str()?));
             match model {
-                Some(model) => match gigaam::verify(&config.models_dir, model) {
+                Some(model) => match if model.supports_streaming() {
+                    gigaam_stream::verify(&config.models_dir, model)
+                } else {
+                    gigaam::verify(&config.models_dir, model)
+                } {
                     Ok(()) => (200, json!({ "model": model.id, "ready": true }).to_string()),
                     Err(error) => (500, json!({ "error": { "message": error } }).to_string()),
                 },
@@ -764,7 +770,6 @@ fn transcribe(request: &HttpRequest, config: &RuntimeConfig) -> Result<String, (
     if is_low_signal_audio(&audio) {
         return transcription_response(String::new(), Vec::new(), &multipart.fields);
     }
-
     let loaded_model = Model::load(&path).map_err(|err| {
         (
             500,
@@ -852,7 +857,7 @@ fn transcribe_gigaam(
             format!("Модель «{}» ещё не готова к распознаванию.", model.id),
         ));
     }
-    if streaming_requested_from_fields(&multipart.fields) {
+    if !model.supports_streaming() && streaming_requested_from_fields(&multipart.fields) {
         return Err((
             400,
             "Эта модель GigaAM распознаёт речь после записи.".into(),
@@ -867,6 +872,18 @@ fn transcribe_gigaam(
         .get("language")
         .map(String::as_str)
         .unwrap_or("auto");
+    if model.supports_streaming() {
+        let text = gigaam_stream::with_engine(&config.models_dir, model, |engine| {
+            let mut state = engine.new_state(language)?;
+            for packet in audio.chunks(16_000) {
+                engine.accept(&mut state, packet, false)?;
+            }
+            engine.accept(&mut state, &[], true)?;
+            engine.text(&state)
+        })
+        .map_err(gigaam_live_error)?;
+        return transcription_response(text, Vec::new(), &multipart.fields);
+    }
     let transcribed =
         gigaam::transcribe(&config.models_dir, model, &audio, language).map_err(|err| {
             (
@@ -985,6 +1002,10 @@ fn transcribe_live(
         .get("model")
         .map(String::as_str)
         .unwrap_or("whisper-tiny");
+    if let Some(model) = gigaam_models::find(requested_model) {
+        let language = fields.get("language").map(String::as_str).unwrap_or("auto");
+        return transcribe_gigaam_live(config, model, language, &request.body, connection);
+    }
     let model = find_model(requested_model).ok_or_else(|| {
         (
             404,
@@ -1105,6 +1126,77 @@ fn transcribe_live(
     }
     write_streaming_event(connection, "final", &final_text, None)?;
 
+    Ok(())
+}
+
+fn gigaam_live_error(error: String) -> (u16, String) {
+    (
+        500,
+        format!("Не удалось распознать речь через GigaAM: {error}"),
+    )
+}
+
+fn transcribe_gigaam_live(
+    config: &RuntimeConfig,
+    model: &'static gigaam_models::GigaamModel,
+    language: &str,
+    initial_pcm: &[u8],
+    connection: &mut TcpStream,
+) -> Result<(), (u16, String)> {
+    if !model.supports_streaming() {
+        return Err((
+            400,
+            "Эта модель GigaAM распознаёт речь после записи.".into(),
+        ));
+    }
+    if !model.installed(&config.models_dir) {
+        return Err((
+            404,
+            format!("Модель «{}» ещё не готова к распознаванию.", model.id),
+        ));
+    }
+
+    let mut state = gigaam_stream::with_engine(&config.models_dir, model, |engine| {
+        engine.new_state(language)
+    })
+    .map_err(gigaam_live_error)?;
+    write_ndjson_headers(connection)?;
+    write_streaming_event(connection, "started", "", None)?;
+
+    let result = (|| {
+        let mut last_text = String::new();
+        let mut pending_pcm = Vec::new();
+        let mut buffer = [0u8; 8192];
+        let mut data = initial_pcm;
+        loop {
+            let audio = take_live_pcm16_samples(&mut pending_pcm, data);
+            if !audio.is_empty() {
+                let text = gigaam_stream::with_engine(&config.models_dir, model, |engine| {
+                    engine.accept(&mut state, &audio, false)?;
+                    engine.text(&state)
+                })
+                .map_err(gigaam_live_error)?;
+                write_streaming_partial_if_changed(connection, &mut last_text, &text)?;
+            }
+            let count = connection
+                .read(&mut buffer)
+                .map_err(|err| gigaam_live_error(err.to_string()))?;
+            if count == 0 {
+                break;
+            }
+            data = &buffer[..count];
+        }
+
+        let final_text = gigaam_stream::with_engine(&config.models_dir, model, |engine| {
+            engine.accept(&mut state, &[], true)?;
+            engine.text(&state)
+        })
+        .map_err(gigaam_live_error)?;
+        write_streaming_event(connection, "final", &final_text, None)
+    })();
+    if let Err((_, message)) = result {
+        let _ = write_streaming_event(connection, "error", "", Some(&message));
+    }
     Ok(())
 }
 

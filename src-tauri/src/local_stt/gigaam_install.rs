@@ -8,7 +8,7 @@ use tauri::AppHandle;
 use tokio::io::AsyncWriteExt;
 
 use crate::download_cancel;
-use crate::gigaam_models::{self, GigaamModel};
+use crate::gigaam_models::{self, Archive, GigaamModel};
 use crate::logger;
 
 use super::{
@@ -149,6 +149,120 @@ fn extract_runtime(archive: &Path, directory: &Path) -> Result<(), String> {
     fs::rename(stage, directory.join(library)).map_err(io_error)
 }
 
+fn unpack_model_archive(
+    path: &Path,
+    models: &Path,
+    model: &GigaamModel,
+    layout: &Archive,
+) -> Result<(), String> {
+    let mut archive = tar::Archive::new(fs::File::open(path).map_err(io_error)?);
+    let mut extracted = std::collections::HashSet::new();
+    for entry in archive.entries().map_err(io_error)? {
+        cancelled(model)?;
+        let mut entry = entry.map_err(io_error)?;
+        let Some((_, suffix)) = layout
+            .members
+            .iter()
+            .find(|(name, _)| entry.path_bytes().as_ref() == name.as_bytes())
+        else {
+            continue;
+        };
+        let asset = model
+            .assets
+            .iter()
+            .find(|asset| asset.suffix == *suffix)
+            .ok_or("Неизвестный файл в архиве GigaAM.")?;
+        if !entry.header().entry_type().is_file()
+            || entry.size() != asset.bytes
+            || !extracted.insert(*suffix)
+        {
+            return Err("Некорректный файл в архиве GigaAM.".into());
+        }
+
+        let destination = model.path(models, suffix);
+        let partial = destination.with_extension("download");
+        let result = (|| {
+            let mut output = fs::File::create(&partial).map_err(io_error)?;
+            std::io::copy(&mut entry, &mut output).map_err(io_error)?;
+            drop(output);
+            if sha256_file(&partial)? != asset.sha256 {
+                return Err("Контрольная сумма файла из архива GigaAM не совпала.".into());
+            }
+            fs::rename(&partial, destination).map_err(io_error)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(partial);
+        }
+        result?;
+    }
+    if extracted.len() != layout.members.len() {
+        return Err("В архиве GigaAM не хватает файлов модели.".into());
+    }
+    Ok(())
+}
+
+async fn ensure_model_archive(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    models: &Path,
+    model: &'static GigaamModel,
+    layout: &'static Archive,
+    total: u64,
+) -> Result<(), String> {
+    let directory = models.to_path_buf();
+    let files_ready = tokio::task::spawn_blocking(move || {
+        layout.members.iter().all(|(_, suffix)| {
+            let path = model.path(&directory, suffix);
+            model
+                .assets
+                .iter()
+                .find(|asset| asset.suffix == *suffix)
+                .is_some_and(|asset| {
+                    path.metadata()
+                        .is_ok_and(|meta| meta.is_file() && meta.len() == asset.bytes)
+                        && sha256_file(&path).as_deref() == Ok(asset.sha256)
+                })
+        })
+    })
+    .await
+    .map_err(io_error)?;
+    if files_ready {
+        return Ok(());
+    }
+
+    let path = models.join(model.prefix).join("weights.tar");
+    download(
+        client,
+        model,
+        (layout.url, layout.sha256, layout.bytes),
+        &path,
+        |bytes| {
+            emit_download_progress(
+                app,
+                model_download_progress(model.id, "downloading", bytes, Some(total)),
+            );
+        },
+    )
+    .await?;
+    cancelled(model)?;
+    emit_model_download_progress_message(
+        app,
+        model.id,
+        "preparing",
+        layout.bytes,
+        Some(total),
+        "Проверяем файлы модели GigaAM.",
+    );
+    let directory = models.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        unpack_model_archive(&path, &directory, model, layout)?;
+        let _ = fs::remove_file(path);
+        Ok(())
+    })
+    .await
+    .map_err(io_error)?
+}
+
 async fn ensure_onnx(
     client: &reqwest::Client,
     models: &Path,
@@ -217,7 +331,16 @@ async fn install_inner(
         .read_timeout(Duration::from_secs(40))
         .build()
         .map_err(io_error)?;
-    let total = model.assets.iter().map(|asset| asset.bytes).sum();
+    let direct_assets = model.assets.iter().filter(|asset| {
+        model.archive.as_ref().is_none_or(|archive| {
+            !archive
+                .members
+                .iter()
+                .any(|(_, suffix)| *suffix == asset.suffix)
+        })
+    });
+    let archive_bytes = model.archive.as_ref().map_or(0, |archive| archive.bytes);
+    let total = archive_bytes + direct_assets.clone().map(|asset| asset.bytes).sum::<u64>();
     emit_model_download_progress_message(
         app,
         model.id,
@@ -227,14 +350,13 @@ async fn install_inner(
         "Подготавливаем локальный движок GigaAM.",
     );
     ensure_onnx(&client, &models, model).await?;
-    let mut downloaded = 0;
-    for asset in &model.assets {
+    if let Some(archive) = model.archive.as_ref() {
+        ensure_model_archive(app, &client, &models, model, archive, total).await?;
+    }
+    let mut downloaded = archive_bytes;
+    for asset in direct_assets {
         let path = model.path(&models, asset.suffix);
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or("Ошибка имени файла GigaAM.")?;
-        let url = format!("{}{name}", model.source);
+        let url = model.asset_url(asset);
         download(
             &client,
             model,
@@ -266,6 +388,25 @@ async fn install_inner(
         "Проверяем запуск модели GigaAM.",
     );
     let base = super::ensure_runtime(app, &client, models_url, custom_dir).await?;
+    verify_model(&base, model).await?;
+    cancelled(model)?;
+    let pending = ready.with_extension("download");
+    tokio::fs::write(&pending, model.id)
+        .await
+        .map_err(io_error)?;
+    tokio::fs::rename(pending, ready).await.map_err(io_error)?;
+    logger::log_info(
+        "LOCAL_STT",
+        &format!("GigaAM readiness verified: model={}", model.id),
+    );
+    emit_download_progress(
+        app,
+        model_download_progress(model.id, "downloaded", downloaded, Some(total)),
+    );
+    Ok(base)
+}
+
+pub(crate) async fn verify_model(base: &str, model: &GigaamModel) -> Result<(), String> {
     let response = super::local_runtime_http_client()
         .post(format!("{base}/v1/models/verify"))
         .timeout(Duration::from_secs(90))
@@ -284,31 +425,23 @@ async fn install_inner(
             model.id
         ));
     }
-    cancelled(model)?;
-    let pending = ready.with_extension("download");
-    tokio::fs::write(&pending, model.id)
-        .await
-        .map_err(io_error)?;
-    tokio::fs::rename(pending, ready).await.map_err(io_error)?;
-    logger::log_info(
-        "LOCAL_STT",
-        &format!("GigaAM readiness verified: model={}", model.id),
-    );
-    emit_download_progress(
-        app,
-        model_download_progress(model.id, "downloaded", downloaded, Some(total)),
-    );
-    Ok(base)
+    Ok(())
 }
 
 pub(super) fn delete(models: &Path, model: &GigaamModel) -> Result<(), String> {
     if let Ok(_guard) = INSTALL_LOCK.try_lock() {
-        for path in std::iter::once(model.ready_marker(models)).chain(
-            model
-                .assets
-                .iter()
-                .map(|asset| model.path(models, asset.suffix)),
-        ) {
+        let archive = model
+            .archive
+            .as_ref()
+            .map(|_| models.join(model.prefix).join("weights.tar"));
+        let assets = model
+            .assets
+            .iter()
+            .map(|asset| model.path(models, asset.suffix));
+        for path in std::iter::once(model.ready_marker(models))
+            .chain(assets)
+            .chain(archive)
+        {
             match fs::remove_file(path) {
                 Ok(()) => (),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),

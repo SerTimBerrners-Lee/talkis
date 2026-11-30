@@ -386,9 +386,17 @@ export const settingsModels = {
     ru: "Локальная диктовка на русском и английском. Текст с пунктуацией появляется после записи.",
     en: "Local dictation in Russian and English, with punctuation after recording.",
   },
+  "models.local.gigaam-v4-streaming.description": {
+    ru: "Показывает текст во время диктовки на русском и английском.",
+    en: "Shows text as you dictate in Russian and English.",
+  },
   "models.local.gigaam-multilingual-v2.description": {
     ru: "Локальное распознавание на 21 языке, включая казахский, узбекский и татарский. Текст появляется после записи.",
     en: "Local recognition in 21 languages, including Kazakh, Uzbek and Tatar. Text appears after recording.",
+  },
+  "models.local.gigaam-multilingual-v2-streaming.description": {
+    ru: "Показывает текст во время диктовки на 21 языке.",
+    en: "Shows text as you dictate in 21 languages.",
   },
   "models.local.moonshine-streaming-tiny.description": {
     ru: "Очень лёгкая английская streaming-модель для мгновенного локального распознавания.",

@@ -143,6 +143,30 @@ describe("dictation stream overlay state", () => {
     expect(isSttStreamingEnabled(settings)).toBe(false);
   });
 
+  test.each(["ai-sage/GigaAM-v4", "ai-sage/GigaAM-Multilingual-v2"])(
+    "uses only the streaming package of %s for live dictation",
+    (model) => {
+      const streamingModel = `${model}-streaming`;
+      const settings = {
+        useOwnKey: true,
+        whisperEndpoint: "http://127.0.0.1:8000",
+        whisperModel: streamingModel,
+        language: "ru",
+        realtimeTranscriptionEnabled: true,
+      } as AppSettings;
+
+      expect(createNativeLiveDictationOptions(settings, "gigaam")?.model).toBe(
+        streamingModel,
+      );
+      expect(
+        createNativeLiveDictationOptions(
+          { ...settings, whisperModel: model },
+          "gigaam-offline",
+        ),
+      ).toBeNull();
+    },
+  );
+
   test("uses an installed streaming model for call preview when the final local model is batch-only", () => {
     const settings = {
       useOwnKey: true,
