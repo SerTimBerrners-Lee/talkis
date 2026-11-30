@@ -20,6 +20,7 @@
 - The native test binaries for the app and its speech sidecars passed with the static Microsoft C runtime and serial execution (148 passed, 0 failed, 3 ignored by default). The microphone test passed separately (1 passed, 0 failed). The crash probe runs through its parent, and the translation test requiring a separate language model was not run. The local build used only the desktop Rust library output to fit available disk space. Release Preflight builds with the committed packaging configuration.
 - Windows 11 speech runtime: v3 continued to recognize speech with a required v4 file missing. Both new models recognized real Russian and English recordings and returned empty text for silence. The Tauri settings screen kept v3 selected during v4 installation and switched to v4 after verification. Model files for that UI check were staged locally and checked against their published sizes and hashes by the installer.
 - The signed macOS and Linux bundles require their native runners. This workstation runs Windows, has no local updater signing key, and lacks space for a full local release build. GitHub Release Preflight runs `bun run check:release` and builds signed bundles for all three platforms.
+- Candidate `10bcb42` passed the local TypeScript, frontend build, hotkey smoke, and native test checks. The final native run covered the app, speech sidecars, and text-model workspace target, with 149 passing tests including the separate microphone run, 0 failures, and 2 remaining skips. Locally, the test build skipped copying sidecars so it could run while the existing development app held its executables open. The remote bundle checks use the shipping configuration.
 - [Release Preflight runs](https://github.com/SerTimBerrners-Lee/talkis/actions/workflows/release-preflight.yml?query=branch%3Arelease%2Fv0.4.12).
 
 ## Manual review
@@ -33,6 +34,7 @@
 ## Findings
 
 - The implemented upgrade path passed review. The download and inference checks used Windows 11. Runtime execution on macOS and Linux was not manually exercised.
+- The first Preflight run exposed an incompatibility between Cargo 1.100 and the locked Tauri build helper. It copied the text-model executable into the path Cargo needed for a build directory. Preflight and publication now use Rust 1.99.1 with a matching cache key. [Upstream Tauri fix](https://github.com/tauri-apps/tauri/pull/15831).
 - The Beads CLI is unavailable on this workstation.
 
 ## Decision

@@ -57,7 +57,10 @@ jobs:
           bun-version: 1.2.13
 
       - name: Setup Rust toolchain
+        # tauri-build 2.6.3 expects the Cargo 1.99 build output layout.
         uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.99.1"
 
       - name: Install Linux Tauri dependencies
         if: matrix.platform == 'linux'
@@ -90,9 +93,9 @@ jobs:
             ~/.cargo/git
             ~/.cargo/registry
             src-tauri/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-1.99.1-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-cargo-1.99.1-
 
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
