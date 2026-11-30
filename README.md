@@ -47,6 +47,13 @@ Enable **Start minimized** in Settings to keep the main Talkis window hidden on 
 
 ## Latest Changes
 
+### v0.4.13
+
+- GigaAM v4 uses one download for Russian and English dictation. **Realtime transcription** controls whether the widget shows text as you speak or returns the text after recording. An installed earlier GigaAM version keeps working until the update has passed its startup check.
+- GigaAM Multilingual v2 Streaming brings live dictation to 21 languages, including Kazakh, Uzbek, and Tatar.
+- The local speech engine starts on Windows x64 processors that lack advanced instruction sets such as AVX-512. Talkis reports an early engine exit with the reason instead of waiting for a timeout.
+- The Windows microphone request in Settings appears in a centered Talkis dialog. Dismissing it leaves the option to request access again.
+
 ### v0.4.12
 
 - GigaAM v4 recognizes Russian and English locally with punctuation after recording. It takes about 244 MB to download.
@@ -354,8 +361,8 @@ The call appears in history as soon as recording starts. Talkis checkpoints
 both audio tracks and the transcript draft while the call is active. Streaming
 STT models show live text in the Transcription tab, then the saved tracks refine
 the result after stop. After an unexpected shutdown, Talkis restores available
-audio and the latest durable draft on the next launch. GigaAM and other
-batch-only models transcribe the call after recording stops.
+audio and the latest durable draft on the next launch. Models that process
+complete recordings transcribe the call after recording stops.
 
 ## Synchronous Translation
 
