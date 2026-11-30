@@ -5847,7 +5847,7 @@ dependencies = [
 
 [[package]]
 name = "talkis"
-version = "0.4.11"
+version = "0.4.12"
 dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
@@ -5901,7 +5901,7 @@ dependencies = [
 
 [[package]]
 name = "talkis-llm"
-version = "0.4.11"
+version = "0.4.12"
 dependencies = [
  "llama-cpp-2",
  "serde_json",

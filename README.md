@@ -42,10 +42,16 @@ Enable **Start minimized** in Settings to keep the main Talkis window hidden on 
 - Record calls with separate microphone and system-audio tracks on macOS, Windows, and Linux.
 - Keep local history for voice recordings, file transcriptions, calls, and live translations.
 - Chat with the configured text model to search and analyze Talkis records, summarize calls, find tasks, and translate text.
-- Run managed local STT through one native `transcribe.cpp` runtime for Whisper, GigaAM, Qwen ASR, NVIDIA Parakeet, plus local text summaries through a managed GGUF LLM runtime.
+- Run Whisper, GigaAM, Qwen ASR, and NVIDIA Parakeet through the managed local speech runtime. Generate summaries with a separate local text model.
 - Build native bundles for macOS, Windows, and Linux.
 
 ## Latest Changes
+
+### v0.4.12
+
+- GigaAM v4 recognizes Russian and English locally with punctuation after recording. It takes about 244 MB to download.
+- GigaAM Multilingual-v2 is a separate model for 21 languages, including Kazakh, Uzbek, and Tatar. It takes about 773 MB to download.
+- An installed GigaAM v3 stays selected until v4 finishes downloading and passes a startup test. Cancelling or failing the installation preserves v3. Switching to v4 keeps the v3 file on disk.
 
 ### v0.4.11
 
@@ -279,7 +285,8 @@ Install and run Talkis-managed local models from Settings. Local mode can keep b
 
 Managed local runtimes:
 
-- Whisper, GigaAM GGUF, NVIDIA Parakeet GGUF, and Qwen ASR GGUF through the unified `transcribe.cpp` runtime, default endpoint `http://127.0.0.1:8000`
+- Whisper, legacy GigaAM v3, NVIDIA Parakeet, and Qwen ASR in GGUF format through `transcribe.cpp`, with the managed endpoint at `http://127.0.0.1:8000` by default.
+- GigaAM v4 and Multilingual-v2 run on the CPU through ONNX Runtime on Windows x64, Linux x64, and Apple Silicon with macOS 13 or later. The first model installation also downloads ONNX Runtime. Recognition works offline after installation.
 - Text LLM summaries through the bundled OpenAI-compatible `talkis-llm` runtime backed by GGUF models such as Qwen2.5 Instruct
 - Speaker diarization, default endpoint `http://127.0.0.1:8003`
 
