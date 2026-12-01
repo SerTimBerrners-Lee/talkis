@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { load } from "@tauri-apps/plugin-store";
+import { readPreference, savePreferences } from "./preferences";
 
 import { DEFAULT_WIDGET_SCALE, normalizeWidgetScale } from "./widgetScale";
 import { recordTranscriptionStats } from "./stats";
@@ -1375,16 +1375,8 @@ export function normalizeSavedSettings(saved: unknown): Partial<AppSettings> {
   return normalized;
 }
 
-let _store: Awaited<ReturnType<typeof load>> | null = null;
 let _appDataLayoutMigration: Promise<void> | null = null;
 const settingsSaveQueue = createSerialTaskQueue();
-
-async function getStore() {
-  if (!_store) {
-    _store = await load("talkis.json");
-  }
-  return _store;
-}
 
 function readLegacyPath(
   saved: unknown,
@@ -1404,8 +1396,7 @@ async function migrateAppDataLayoutOnce(saved: unknown): Promise<void> {
   }
 
   _appDataLayoutMigration = (async () => {
-    const store = await getStore();
-    const legacyHistory = (await store.get<HistoryEntry[]>("history")) || [];
+    const legacyHistory = (await readPreference<HistoryEntry[]>("history")) || [];
     await invoke("migrate_app_data_layout", {
       legacyLocalModelsDir: readLegacyPath(saved, "localModelsDir") || null,
       legacyTranscriptionStorageDir:
@@ -1603,18 +1594,7 @@ interface GetSettingsOptions {
 export async function getSettings(
   options: GetSettingsOptions = {},
 ): Promise<AppSettings> {
-  const store = await getStore();
-  if (options.reload) {
-    try {
-      await store.reload();
-    } catch (error) {
-      console.warn(
-        "Failed to reload settings store, using in-memory store",
-        error,
-      );
-    }
-  }
-  const saved = await store.get<unknown>("settings");
+  const saved = await readPreference<unknown>("settings", options.reload);
   await migrateAppDataLayoutOnce(saved);
   const normalized = normalizeSavedSettings(saved);
   // Remove undefined keys so they don't overwrite defaults
@@ -1644,8 +1624,7 @@ export async function getSettings(
     readLegacyPath(saved, "transcriptionStorageDir")
   ) {
     try {
-      await store.set("settings", result);
-      await store.save();
+      await savePreferences({ settings: result });
     } catch (error) {
       console.warn("Failed to persist settings migration", error);
     }
@@ -1672,7 +1651,6 @@ export function mergeAppSettingsPatch(
 
 export function saveSettings(settings: AppSettingsPatch): Promise<void> {
   return settingsSaveQueue.enqueue(async () => {
-    const store = await getStore();
     const current = await getSettings({ reload: true });
     const nextSettings = mergeAppSettingsPatch(current, settings);
 
@@ -1696,8 +1674,7 @@ export function saveSettings(settings: AppSettingsPatch): Promise<void> {
     nextSettings.localModelsDir = "";
     nextSettings.transcriptionStorageDir = "";
 
-    await store.set("settings", nextSettings);
-    await store.save();
+    await savePreferences({ settings: nextSettings });
 
     if (settings.widgetVisible !== undefined) {
       try {
@@ -1705,11 +1682,9 @@ export function saveSettings(settings: AppSettingsPatch): Promise<void> {
       } catch (error) {
         // Keep the previous choice if the native window change cannot be applied.
         try {
-          await store.set("settings", {
-            ...nextSettings,
-            widgetVisible: current.widgetVisible,
+          await savePreferences({
+            settings: { ...nextSettings, widgetVisible: current.widgetVisible },
           });
-          await store.save();
           await invoke("sync_widget_visibility");
         } catch (restoreError) {
           void logError(
@@ -2194,40 +2169,32 @@ const SYSTEM_AUDIO_PERMISSION_VERIFIED_V2_KEY =
 const WIDGET_POSITION_KEY = "widget_position";
 
 export async function getPermissionsPassed(): Promise<boolean> {
-  const store = await getStore();
-  const passed = (await store.get<boolean>(PERMISSIONS_PASSED_KEY)) ?? false;
-  const version = (await store.get<number>(PERMISSIONS_VERSION_KEY)) ?? 1;
+  const passed = (await readPreference<boolean>(PERMISSIONS_PASSED_KEY)) ?? false;
+  const version = (await readPreference<number>(PERMISSIONS_VERSION_KEY)) ?? 1;
   return passed && version >= CURRENT_PERMISSIONS_VERSION;
 }
 
 export async function setPermissionsPassed(value: boolean): Promise<void> {
-  const store = await getStore();
-  await store.set(PERMISSIONS_PASSED_KEY, value);
-  await store.set(
-    PERMISSIONS_VERSION_KEY,
-    value ? CURRENT_PERMISSIONS_VERSION : 0,
-  );
-  await store.save();
+  await savePreferences({
+    [PERMISSIONS_PASSED_KEY]: value,
+    [PERMISSIONS_VERSION_KEY]: value ? CURRENT_PERMISSIONS_VERSION : 0,
+  });
 }
 
 export async function getSystemAudioPermissionVerifiedV2(): Promise<boolean> {
-  const store = await getStore();
   return (
-    (await store.get<boolean>(SYSTEM_AUDIO_PERMISSION_VERIFIED_V2_KEY)) ?? false
+    (await readPreference<boolean>(SYSTEM_AUDIO_PERMISSION_VERIFIED_V2_KEY)) ?? false
   );
 }
 
 export async function setSystemAudioPermissionVerifiedV2(
   value: boolean,
 ): Promise<void> {
-  const store = await getStore();
-  await store.set(SYSTEM_AUDIO_PERMISSION_VERIFIED_V2_KEY, value);
-  await store.save();
+  await savePreferences({ [SYSTEM_AUDIO_PERMISSION_VERIFIED_V2_KEY]: value });
 }
 
 export async function getWidgetPosition(): Promise<WidgetPosition | null> {
-  const store = await getStore();
-  const saved = await store.get<unknown>(WIDGET_POSITION_KEY);
+  const saved = await readPreference<unknown>(WIDGET_POSITION_KEY);
 
   if (!saved || typeof saved !== "object") {
     return null;
@@ -2244,7 +2211,5 @@ export async function getWidgetPosition(): Promise<WidgetPosition | null> {
 export async function saveWidgetPosition(
   position: WidgetPosition,
 ): Promise<void> {
-  const store = await getStore();
-  await store.set(WIDGET_POSITION_KEY, position);
-  await store.save();
+  await savePreferences({ [WIDGET_POSITION_KEY]: position });
 }

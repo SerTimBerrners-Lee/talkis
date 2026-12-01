@@ -12,7 +12,6 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_shell::process::CommandEvent;
 use tauri_plugin_shell::ShellExt;
-use tokio::io::AsyncWriteExt;
 use tokio::process::Command as TokioCommand;
 use tokio::sync::oneshot;
 
@@ -519,7 +518,6 @@ pub async fn download_model_with_progress(
 
     let model_path = models_dir.join(info.file_name);
     let marker_path = local_model_marker_path(&models_dir, info);
-    let temp_path = model_path.with_extension("download");
     if model_path.is_file() {
         emit_download_progress(
             app,
@@ -529,6 +527,7 @@ pub async fn download_model_with_progress(
         return Ok(info.id.to_string());
     }
 
+    crate::disk_space::ensure(&models_dir, 0)?;
     emit_download_progress(app, model_download_progress(model, "starting", 0, None));
     let download_client = reqwest::Client::builder()
         .pool_max_idle_per_host(0)
@@ -538,7 +537,6 @@ pub async fn download_model_with_progress(
     let mut attempt = 1usize;
     let response = loop {
         if crate::download_cancel::is_any_cancel_requested(&[model, info.id]) {
-            let _ = tokio::fs::remove_file(&temp_path).await;
             crate::download_cancel::clear(model);
             crate::download_cancel::clear(info.id);
             emit_download_progress(app, model_download_progress(model, "cancelled", 0, None));
@@ -582,43 +580,26 @@ pub async fn download_model_with_progress(
             }
         }
     };
-    let mut response = response
+    let response = response
         .error_for_status()
         .map_err(|err| format!("Скачивание модели «{}» вернуло ошибку: {}", info.id, err))?;
     let total_bytes = response.content_length();
-    let mut downloaded_bytes = 0u64;
-    let mut last_percent: Option<u8> = None;
+    let mut last_percent = None;
     let mut last_emitted_bytes = 0u64;
-
-    let mut file = tokio::fs::File::create(&temp_path)
-        .await
-        .map_err(|err| format!("Не удалось сохранить модель «{}»: {}", info.id, err))?;
-
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|err| format!("Не удалось прочитать модель «{}»: {}", info.id, err))?
-    {
+    let downloaded_bytes = crate::model_download::save(response, &model_path, |downloaded_bytes| {
         if crate::download_cancel::is_any_cancel_requested(&[model, info.id]) {
-            drop(file);
-            let _ = tokio::fs::remove_file(&temp_path).await;
             crate::download_cancel::clear(model);
             crate::download_cancel::clear(info.id);
             emit_download_progress(
                 app,
                 model_download_progress(model, "cancelled", downloaded_bytes, total_bytes),
             );
-            return Err(crate::download_cancel::CANCELLED_MESSAGE.to_string());
+            return Err(crate::download_cancel::CANCELLED_MESSAGE.into());
         }
-
-        file.write_all(&chunk)
-            .await
-            .map_err(|err| format!("Не удалось записать модель «{}»: {}", info.id, err))?;
-        downloaded_bytes = downloaded_bytes.saturating_add(chunk.len() as u64);
         let percent = progress_percent(downloaded_bytes, total_bytes);
-        let byte_delta = downloaded_bytes.saturating_sub(last_emitted_bytes);
-
-        if percent != last_percent || byte_delta >= 8 * 1024 * 1024 {
+        if percent != last_percent
+            || downloaded_bytes.saturating_sub(last_emitted_bytes) >= 8 * 1024 * 1024
+        {
             emit_download_progress(
                 app,
                 model_download_progress(model, "downloading", downloaded_bytes, total_bytes),
@@ -626,16 +607,9 @@ pub async fn download_model_with_progress(
             last_percent = percent;
             last_emitted_bytes = downloaded_bytes;
         }
-    }
-
-    file.flush()
-        .await
-        .map_err(|err| format!("Не удалось завершить запись модели «{}»: {}", info.id, err))?;
-    drop(file);
-
-    tokio::fs::rename(&temp_path, &model_path)
-        .await
-        .map_err(|err| format!("Не удалось установить модель «{}»: {}", info.id, err))?;
+        Ok(())
+    })
+    .await?;
     write_model_marker(&marker_path, info)?;
     emit_download_progress(
         app,
@@ -917,20 +891,23 @@ async fn download_runtime(app: &AppHandle, client: &reqwest::Client) -> Result<P
         ),
     );
 
-    let bytes = client
+    let dir = runtime_dir(app)?;
+    crate::disk_space::ensure(&dir, 0)?;
+    let response = client
         .get(&asset.url)
         .send()
         .await
         .map_err(|err| format!("Не удалось скачать локальный STT runtime: {}", err))?
         .error_for_status()
-        .map_err(|err| format!("Скачивание локального STT runtime вернуло ошибку: {}", err))?
+        .map_err(|err| format!("Скачивание локального STT runtime вернуло ошибку: {}", err))?;
+    crate::disk_space::ensure(&dir, response.content_length().unwrap_or(0))?;
+    let bytes = response
         .bytes()
         .await
         .map_err(|err| format!("Не удалось прочитать локальный STT runtime: {}", err))?;
 
     verify_sha256(&bytes, &asset.sha256)?;
-
-    let dir = runtime_dir(app)?;
+    crate::disk_space::ensure(&dir, bytes.len() as u64)?;
     fs::create_dir_all(&dir).map_err(|err| {
         format!(
             "Не удалось подготовить папку локального STT runtime: {}",
@@ -939,12 +916,17 @@ async fn download_runtime(app: &AppHandle, client: &reqwest::Client) -> Result<P
     })?;
 
     let executable_path = runtime_executable_path(app)?;
-    let temp_path = executable_path.with_extension("download");
-    fs::write(&temp_path, &bytes)
-        .map_err(|err| format!("Не удалось сохранить локальный STT runtime: {}", err))?;
-    make_executable(&temp_path)?;
-    fs::rename(&temp_path, &executable_path)
-        .map_err(|err| format!("Не удалось установить локальный STT runtime: {}", err))?;
+    let mut pending =
+        tempfile::NamedTempFile::new_in(&dir).map_err(crate::disk_space::write_error)?;
+    std::io::Write::write_all(&mut pending, &bytes).map_err(crate::disk_space::write_error)?;
+    pending
+        .as_file()
+        .sync_all()
+        .map_err(crate::disk_space::write_error)?;
+    make_executable(pending.path())?;
+    pending
+        .persist(&executable_path)
+        .map_err(|e| crate::disk_space::write_error(e.error))?;
 
     Ok(executable_path)
 }

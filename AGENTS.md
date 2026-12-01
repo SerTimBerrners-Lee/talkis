@@ -23,7 +23,7 @@ talkis/
 │   │   └── settings/         # Settings window with tabs
 │   ├── components/           # Shared React components
 │   ├── lib/
-│   │   ├── store.ts          # Persistent settings (tauri-plugin-store)
+│   │   ├── store.ts          # Persistent settings (atomic JSON writes)
 │   │   ├── logger.ts         # Logging utilities
 │   │   ├── permissions.ts    # OS permission checks
 │   │   ├── cloudAuth.ts      # Cloud auth client (talkis.ru API)
@@ -254,7 +254,7 @@ logger::log_error("TAG", &format!("error: {}", e));
 
 - **Two windows:** Widget (50x18px floating) and Settings (separate window)
 - **Global shortcuts:** Use `tauri-plugin-global-shortcut` for hotkey registration
-- **Persistent storage:** Use `tauri-plugin-store` with JSON file
+- **Persistent storage:** Use the shared atomic writer for `talkis.json`
 - **Permissions:** Check microphone via `getUserMedia()`, accessibility via system dialog
 - **API calls:** Whisper for transcription, GPT-4o-mini for text cleanup
 - **Cloud platform:** `talkis-web/` — Next.js 15, Auth.js v5, Prisma, PostgreSQL

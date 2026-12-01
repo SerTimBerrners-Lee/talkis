@@ -8,7 +8,6 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
-use tokio::io::AsyncWriteExt;
 
 /// Name of the bundled `llama-server` sidecar (prepared by prepare-llm-sidecar.mjs).
 const LLM_RUNTIME_NAME: &str = "talkis-llm";
@@ -398,7 +397,7 @@ pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<(), Strin
         return Ok(());
     }
 
-    let temp = target.with_extension("download");
+    crate::disk_space::ensure(&dir, 0)?;
     emit_progress(
         app,
         LlmDownloadProgress {
@@ -415,7 +414,7 @@ pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<(), Strin
         .connect_timeout(Duration::from_secs(30))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
-    let mut response = client
+    let response = client
         .get(info.url)
         .send()
         .await
@@ -423,48 +422,30 @@ pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<(), Strin
         .error_for_status()
         .map_err(|err| format!("Скачивание «{}» вернуло ошибку: {}", info.id, err))?;
     let total = response.content_length();
-    let mut downloaded = 0u64;
-    let mut last_percent: Option<u8> = None;
+    let mut last_percent = None;
     let mut last_emitted = 0u64;
-
-    let mut file = tokio::fs::File::create(&temp)
-        .await
-        .map_err(|err| format!("Не удалось сохранить «{}»: {}", info.id, err))?;
-
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|err| format!("Не удалось прочитать «{}»: {}", info.id, err))?
-    {
+    let downloaded = crate::model_download::save(response, &target, |downloaded| {
         if crate::download_cancel::is_cancel_requested(info.id) {
-            drop(file);
-            let _ = tokio::fs::remove_file(&temp).await;
             crate::download_cancel::clear(info.id);
             emit_progress(
                 app,
                 LlmDownloadProgress {
                     model_id: info.id.to_string(),
-                    status: "cancelled".to_string(),
+                    status: "cancelled".into(),
                     downloaded_bytes: downloaded,
                     total_bytes: total,
                     percent: None,
                 },
             );
-            return Err(crate::download_cancel::CANCELLED_MESSAGE.to_string());
+            return Err(crate::download_cancel::CANCELLED_MESSAGE.into());
         }
-
-        file.write_all(&chunk)
-            .await
-            .map_err(|err| format!("Не удалось записать «{}»: {}", info.id, err))?;
-        downloaded = downloaded.saturating_add(chunk.len() as u64);
         let percent = progress_percent(downloaded, total);
-
         if percent != last_percent || downloaded.saturating_sub(last_emitted) >= 8 * 1024 * 1024 {
             emit_progress(
                 app,
                 LlmDownloadProgress {
                     model_id: info.id.to_string(),
-                    status: "downloading".to_string(),
+                    status: "downloading".into(),
                     downloaded_bytes: downloaded,
                     total_bytes: total,
                     percent,
@@ -473,16 +454,9 @@ pub async fn download_model(app: &AppHandle, model_id: &str) -> Result<(), Strin
             last_percent = percent;
             last_emitted = downloaded;
         }
-    }
-
-    file.flush()
-        .await
-        .map_err(|err| format!("Не удалось завершить «{}»: {}", info.id, err))?;
-    drop(file);
-
-    tokio::fs::rename(&temp, &target)
-        .await
-        .map_err(|err| format!("Не удалось установить «{}»: {}", info.id, err))?;
+        Ok(())
+    })
+    .await?;
     emit_progress(
         app,
         LlmDownloadProgress {

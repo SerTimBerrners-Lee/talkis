@@ -2,7 +2,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
-use tauri_plugin_store::StoreExt;
 
 use crate::logger;
 
@@ -16,9 +15,8 @@ fn saved_widget_visible(settings: Option<&Value>) -> bool {
 }
 
 pub(super) fn read_saved_visibility(app: &AppHandle) -> Result<bool, String> {
-    let store = app.store("talkis.json").map_err(|e| e.to_string())?;
-
-    Ok(saved_widget_visible(store.get("settings").as_ref()))
+    let settings = crate::preferences::read_preference(app.clone(), "settings".into(), None)?;
+    Ok(saved_widget_visible(settings.as_ref()))
 }
 
 pub(super) fn initialize(app: &AppHandle) {

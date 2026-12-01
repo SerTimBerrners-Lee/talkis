@@ -1,8 +1,10 @@
 mod ai;
+mod atomic_file;
 mod audio_capture_startup;
 mod call_capture;
 mod commands;
 mod crash_diagnostics;
+mod disk_space;
 mod download_cancel;
 mod gigaam_models;
 mod history_storage;
@@ -17,12 +19,15 @@ mod log_retention;
 mod logger;
 mod media;
 mod media_permissions;
+mod model_download;
 mod native_voice_recorder;
 mod paste;
+mod preferences;
 mod prompt_config;
 pub mod realtime;
 mod shutdown;
 mod tray;
+mod updater_storage;
 #[cfg(windows)]
 mod windows_titlebar;
 
@@ -80,7 +85,6 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
@@ -165,6 +169,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            preferences::read_preference,
+            preferences::save_preferences,
+            updater_storage::install_checked_update,
             settings_window::open_settings,
             settings_window::reveal_startup_settings,
             settings_window::open_settings_tab,

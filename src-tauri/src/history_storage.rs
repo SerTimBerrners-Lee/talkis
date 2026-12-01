@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(test)]
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 
@@ -67,21 +68,6 @@ fn resolve_storage_dir(app: Option<&AppHandle>, storage_dir: &str) -> Result<Pat
 
 fn history_file_path(app: Option<&AppHandle>, storage_dir: &str) -> Result<PathBuf, String> {
     Ok(resolve_storage_dir(app, storage_dir)?.join(HISTORY_FILE_NAME))
-}
-
-fn temp_history_file_path(path: &Path) -> PathBuf {
-    let now_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis())
-        .unwrap_or(0);
-    let temp_name = format!(
-        ".{}.tmp-{}-{}",
-        HISTORY_FILE_NAME,
-        std::process::id(),
-        now_ms
-    );
-
-    path.with_file_name(temp_name)
 }
 
 fn storage_root(app: &AppHandle, _storage_dir: Option<&str>) -> Result<PathBuf, String> {
@@ -211,8 +197,8 @@ fn save_history_audio_file(
         .decode(audio_base64.as_bytes())
         .map_err(|err| format!("Не удалось прочитать аудио записи: {}", err))?;
     let path = dir.join(&file_name);
-    fs::write(&path, audio_bytes)
-        .map_err(|err| format!("Не удалось сохранить аудио записи: {}", err))?;
+    crate::atomic_file::replace(&path, |file| file.write_all(&audio_bytes))
+        .map_err(crate::disk_space::write_error)?;
 
     Ok(HistoryAudioFile {
         path: path.to_string_lossy().to_string(),
@@ -250,22 +236,11 @@ fn delete_history_audio_file(path: &Path, roots: &[PathBuf]) -> Result<(), Strin
 fn write_history_json(path: &Path, history: &[Value]) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(history)
         .map_err(|err| format!("Не удалось подготовить файл истории: {}", err))?;
-    let temp_path = temp_history_file_path(path);
-    let mut file = fs::File::create(&temp_path)
-        .map_err(|err| format!("Не удалось создать временный файл истории: {}", err))?;
-
-    file.write_all(&json)
-        .and_then(|_| file.write_all(b"\n"))
-        .and_then(|_| file.sync_all())
-        .map_err(|err| format!("Не удалось записать временный файл истории: {}", err))?;
-    drop(file);
-
-    if let Err(err) = fs::rename(&temp_path, path) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(format!("Не удалось заменить файл истории: {}", err));
-    }
-
-    Ok(())
+    crate::atomic_file::replace(path, |file| {
+        file.write_all(&json)?;
+        file.write_all(b"\n")
+    })
+    .map_err(crate::disk_space::write_error)
 }
 
 fn read_history_json(path: &Path) -> Result<Vec<Value>, String> {

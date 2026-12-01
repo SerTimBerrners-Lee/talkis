@@ -1,5 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
-import { load } from "@tauri-apps/plugin-store";
+import { readPreference, savePreferences } from "./preferences";
 
 import { logError } from "./logger";
 import type { HistoryEntry } from "./store";
@@ -19,22 +19,11 @@ export const STATS_UPDATED_EVENT = "stats-updated";
 
 // Stored under its own key in the shared store, separate from `settings` and
 // `history`, so it survives history pruning and "clear history".
-const STATS_STORE_FILE = "talkis.json";
 const STATS_KEY = "stats";
-
-let _store: Awaited<ReturnType<typeof load>> | null = null;
-
-async function statsStore() {
-  if (!_store) {
-    _store = await load(STATS_STORE_FILE);
-  }
-  return _store;
-}
 
 export async function getTranscriptionStats(): Promise<TranscriptionStats> {
   try {
-    const store = await statsStore();
-    const raw = await store.get<Partial<TranscriptionStats>>(STATS_KEY);
+    const raw = await readPreference<Partial<TranscriptionStats>>(STATS_KEY);
     return normalizeStats(raw);
   } catch (error) {
     void logError(
@@ -71,7 +60,6 @@ export async function recordTranscriptionStats(
       return;
     }
 
-    const store = await statsStore();
     const current = await getTranscriptionStats();
     const next = applyTranscriptionToStats(current, {
       id: entry.id,
@@ -89,8 +77,7 @@ export async function recordTranscriptionStats(
       return; // nothing changed (duplicate / empty)
     }
 
-    await store.set(STATS_KEY, next);
-    await store.save();
+    await savePreferences({ [STATS_KEY]: next });
     await emit(STATS_UPDATED_EVENT);
   } catch (error) {
     void logError(

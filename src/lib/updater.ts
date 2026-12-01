@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
@@ -8,7 +9,6 @@ import { logError, logInfo } from "./logger";
 const FIRST_UPDATE_CHECK_DELAY_MS = 60_000;
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const UPDATE_CHECK_TIMEOUT_MS = 30_000;
-const UPDATE_DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 
 interface StartAppUpdateSchedulerOptions {
   canRunUpdate: () => boolean;
@@ -64,6 +64,10 @@ export function subscribeToAppUpdateState(listener: (state: AppUpdateState) => v
   listener(updateState);
 
   const unlistenPromise = listen<AppUpdateState>(APP_UPDATE_STATE_EVENT, (event) => {
+    if (installInFlight && event.payload.status !== "installing") {
+      return;
+    }
+
     updateState = event.payload;
     listener(updateState);
   });
@@ -81,6 +85,10 @@ export async function checkForAppUpdateNow(options: { canRunUpdate?: () => boole
 
   if (options.canRunUpdate && !options.canRunUpdate()) {
     logInfo("UPDATER", "Skipped update check while app is busy");
+    return updateState;
+  }
+
+  if (installInFlight && updateState.status === "installing") {
     return updateState;
   }
 
@@ -141,7 +149,7 @@ export async function installAvailableAppUpdate(): Promise<void> {
     try {
       logInfo("UPDATER", `Installing update ${version}`);
       publishUpdateState({ status: "installing", version, checkedAt: updateState.checkedAt });
-      await update.downloadAndInstall(undefined, { timeout: UPDATE_DOWNLOAD_TIMEOUT_MS });
+      await invoke<void>("install_checked_update", { rid: update.rid });
       await replaceAvailableUpdate(null);
 
       logInfo("UPDATER", "Update installed, relaunching app");

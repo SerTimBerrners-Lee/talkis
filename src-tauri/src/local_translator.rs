@@ -436,32 +436,48 @@ async fn download_model_if_needed(
             )
         })?;
 
+    crate::disk_space::ensure(&dir, 0)?;
+    let mut missing = Vec::new();
+    let mut total = 0u64;
     for file in definition.model_files {
         let target = dir.join(file);
         if target.is_file() {
             continue;
         }
-
         let url = format!(
             "https://huggingface.co/{}/resolve/main/{}",
             definition.model_repo, file
         );
-        let bytes = client
-            .get(&url)
+        // HEAD is optional for older mirrors. Always check GET headers and
+        // periodically check the destination during the transfer as well.
+        if let Ok(head) = client
+            .head(&url)
+            .timeout(std::time::Duration::from_secs(10))
             .send()
             .await
-            .map_err(|err| format!("Не удалось скачать {}: {}", file, err))?
-            .error_for_status()
-            .map_err(|err| format!("Hugging Face вернул ошибку для {}: {}", file, err))?
-            .bytes()
+        {
+            if head.status().is_success() {
+                if let Some(bytes) = head
+                    .headers()
+                    .get(reqwest::header::CONTENT_LENGTH)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse::<u64>().ok())
+                {
+                    total = total.saturating_add(bytes);
+                }
+            }
+        }
+        missing.push((url, target));
+    }
+    crate::disk_space::ensure(&dir, total)?;
+    for (url, target) in missing {
+        let response = client
+            .get(url)
+            .send()
             .await
-            .map_err(|err| format!("Не удалось прочитать {}: {}", file, err))?;
-
-        let temp = target.with_extension("download");
-        fs::write(&temp, &bytes)
-            .map_err(|err| format!("Не удалось сохранить {}: {}", file, err))?;
-        fs::rename(&temp, &target)
-            .map_err(|err| format!("Не удалось установить {}: {}", file, err))?;
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| format!("Не удалось скачать файл переводчика: {e}"))?;
+        crate::model_download::save(response, &target, |_| Ok(())).await?;
     }
 
     Ok(())

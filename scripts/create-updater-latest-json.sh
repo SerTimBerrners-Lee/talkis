@@ -56,6 +56,7 @@ for platform, patterns in platform_specs.items():
     signature = signature_path.read_text(encoding="utf-8").strip()
     url = f"https://github.com/{repository}/releases/download/{release_tag}/{artifact.name}"
     platforms[platform] = {
+        "size": artifact.stat().st_size,
         "signature": signature,
         "url": url,
     }

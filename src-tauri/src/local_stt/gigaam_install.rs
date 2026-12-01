@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use tauri::AppHandle;
 use tokio::io::AsyncWriteExt;
 
+use crate::disk_space::{self, write_error, TransferSpace};
 use crate::download_cancel;
 use crate::gigaam_models::{self, Archive, GigaamModel};
 use crate::logger;
@@ -81,6 +82,8 @@ async fn download(
         }
     }
 
+    let directory = path.parent().ok_or("Не найдена папка GigaAM.")?;
+    let mut space = TransferSpace::new(directory, Some(expected_bytes))?;
     let mut response = client
         .get(url)
         .send()
@@ -101,12 +104,13 @@ async fn download(
                 _ = tokio::time::sleep(Duration::from_millis(400)) => continue,
             };
             let Some(chunk) = chunk else { break };
+            space.before_write(bytes, chunk.len())?;
             bytes += chunk.len() as u64;
             if bytes > expected_bytes {
                 return Err("Файл модели больше ожидаемого.".into());
             }
             digest.update(&chunk);
-            file.write_all(&chunk).await.map_err(io_error)?;
+            file.write_all(&chunk).await.map_err(write_error)?;
             if bytes - reported >= 2 * 1024 * 1024 || bytes == expected_bytes {
                 progress(bytes);
                 reported = bytes;
@@ -115,7 +119,8 @@ async fn download(
         if bytes != expected_bytes || hex::encode(digest.finalize()) != expected_hash {
             return Err("Контрольная сумма файла GigaAM не совпала.".into());
         }
-        file.flush().await.map_err(io_error)?;
+        file.flush().await.map_err(write_error)?;
+        file.sync_all().await.map_err(write_error)?;
         drop(file);
         cancelled(model)?;
         tokio::fs::rename(&partial, path).await.map_err(io_error)
@@ -131,22 +136,26 @@ async fn download(
 fn extract_runtime(archive: &Path, directory: &Path) -> Result<(), String> {
     let mut archive =
         zip::ZipArchive::new(fs::File::open(archive).map_err(io_error)?).map_err(io_error)?;
-    for name in ["LICENSE", "ThirdPartyNotices.txt"] {
-        let mut input = archive
-            .by_name(&format!("onnxruntime/{name}"))
-            .map_err(io_error)?;
-        let mut output = fs::File::create(directory.join(name)).map_err(io_error)?;
-        std::io::copy(&mut input, &mut output).map_err(io_error)?;
-    }
     let library = gigaam_models::runtime_library_name();
-    let mut input = archive
-        .by_name(&format!("onnxruntime/capi/{library}"))
-        .map_err(io_error)?;
-    let stage = directory.join("library.download");
-    let mut output = fs::File::create(&stage).map_err(io_error)?;
-    std::io::copy(&mut input, &mut output).map_err(io_error)?;
-    drop(output);
-    fs::rename(stage, directory.join(library)).map_err(io_error)
+    for (entry, file_name) in [
+        ("onnxruntime/LICENSE".to_string(), "LICENSE"),
+        (
+            "onnxruntime/ThirdPartyNotices.txt".to_string(),
+            "ThirdPartyNotices.txt",
+        ),
+        (format!("onnxruntime/capi/{library}"), library),
+    ] {
+        let mut input = archive.by_name(&entry).map_err(io_error)?;
+        let length = input.size();
+        let mut space = TransferSpace::new(directory, Some(length))?;
+        let mut output = tempfile::NamedTempFile::new_in(directory).map_err(write_error)?;
+        space.copy(&mut input, &mut output)?;
+        output.as_file().sync_all().map_err(write_error)?;
+        output
+            .persist(directory.join(file_name))
+            .map_err(|e| write_error(e.error))?;
+    }
+    Ok(())
 }
 
 fn unpack_model_archive(
@@ -179,11 +188,13 @@ fn unpack_model_archive(
             return Err("Некорректный файл в архиве GigaAM.".into());
         }
 
+        let mut space = TransferSpace::new(models, Some(asset.bytes))?;
         let destination = model.path(models, suffix);
         let partial = destination.with_extension("download");
         let result = (|| {
             let mut output = fs::File::create(&partial).map_err(io_error)?;
-            std::io::copy(&mut entry, &mut output).map_err(io_error)?;
+            space.copy(&mut entry, &mut output)?;
+            output.sync_all().map_err(write_error)?;
             drop(output);
             if sha256_file(&partial)? != asset.sha256 {
                 return Err("Контрольная сумма файла из архива GigaAM не совпала.".into());
@@ -230,7 +241,24 @@ async fn ensure_model_archive(
         return Ok(());
     }
 
+    let extracted: u64 = model
+        .assets
+        .iter()
+        .filter(|asset| {
+            layout
+                .members
+                .iter()
+                .any(|(_, suffix)| *suffix == asset.suffix)
+        })
+        .map(|asset| asset.bytes)
+        .sum();
     let path = models.join(model.prefix).join("weights.tar");
+    let archive_space = if path.metadata().is_ok_and(|m| m.len() == layout.bytes) {
+        0
+    } else {
+        layout.bytes
+    };
+    disk_space::ensure(models, archive_space + extracted)?;
     download(
         client,
         model,
@@ -255,9 +283,9 @@ async fn ensure_model_archive(
     );
     let directory = models.to_path_buf();
     tokio::task::spawn_blocking(move || {
-        unpack_model_archive(&path, &directory, model, layout)?;
+        let result = unpack_model_archive(&path, &directory, model, layout);
         let _ = fs::remove_file(path);
-        Ok(())
+        result
     })
     .await
     .map_err(io_error)?
@@ -349,6 +377,41 @@ async fn install_inner(
         Some(total),
         "Подготавливаем локальный движок GigaAM.",
     );
+    let mut missing_bytes = 0;
+    let mut needs_archive = false;
+    for asset in model.assets {
+        if !model
+            .path(&models, asset.suffix)
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == asset.bytes)
+        {
+            missing_bytes += asset.bytes;
+            needs_archive |= model.archive.as_ref().is_some_and(|archive| {
+                archive
+                    .members
+                    .iter()
+                    .any(|(_, suffix)| *suffix == asset.suffix)
+            });
+        }
+    }
+    if needs_archive
+        && !package
+            .join("weights.tar")
+            .metadata()
+            .is_ok_and(|m| m.len() == archive_bytes)
+    {
+        missing_bytes += archive_bytes;
+    }
+    if !gigaam_models::runtime_directory(&models)
+        .join(gigaam_models::runtime_library_name())
+        .is_file()
+    {
+        // Space for the pinned wheel plus its native library on supported platforms.
+        missing_bytes += 64 * disk_space::MIB;
+    }
+    if missing_bytes > 0 {
+        disk_space::ensure(&models, missing_bytes)?;
+    }
     ensure_onnx(&client, &models, model).await?;
     if let Some(archive) = model.archive.as_ref() {
         ensure_model_archive(app, &client, &models, model, archive, total).await?;

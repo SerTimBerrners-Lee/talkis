@@ -6,7 +6,6 @@ import { getSettings, saveSettings } from "./store";
 describe("persisted window presentation", () => {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   let persisted: Record<string, unknown>;
-  let pending: Record<string, unknown>;
   let applied: unknown[];
   let failSave: boolean;
   let failApply: boolean;
@@ -29,7 +28,6 @@ describe("persisted window presentation", () => {
 
   beforeEach(() => {
     persisted = { hotkey: "Control+Alt+Space", widgetVisible: true };
-    pending = structuredClone(persisted);
     applied = [];
     failSave = false;
     failApply = false;
@@ -40,20 +38,14 @@ describe("persisted window presentation", () => {
         : {};
 
       switch (command) {
-        case "plugin:store|load":
-          return 1;
-        case "plugin:store|reload":
-          pending = structuredClone(persisted);
-          return;
-        case "plugin:store|get":
-          return payload.key === "settings" ? [pending, true] : [null, false];
-        case "plugin:store|set":
-          pending = structuredClone(payload.value as Record<string, unknown>);
-          return;
-        case "plugin:store|save":
+        case "read_preference":
+          return payload.key === "settings" ? persisted : null;
+        case "save_preferences": {
           if (failSave) throw new Error("disk unavailable");
-          persisted = structuredClone(pending);
+          const changes = payload.changes as { settings: Record<string, unknown> };
+          persisted = structuredClone(changes.settings);
           return;
+        }
         case "sync_widget_visibility":
           applied.push(persisted.widgetVisible);
           if (failApply) {

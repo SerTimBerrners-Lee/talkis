@@ -1,3 +1,7 @@
+#[path = "../blocking_model_download.rs"]
+mod blocking_model_download;
+#[path = "../disk_space.rs"]
+mod disk_space;
 use hound::WavReader;
 use serde::Serialize;
 use serde_json::json;
@@ -623,43 +627,7 @@ fn install_model(config: &RuntimeConfig, requested: &str) -> Result<String, (u16
 
     let path = download_model_path(config, model);
     if !path.is_file() {
-        let temp_path = path.with_extension("download");
-        let mut response = reqwest::blocking::get(model.url)
-            .and_then(|response| response.error_for_status())
-            .map_err(|err| {
-                (
-                    502,
-                    format!("Не удалось скачать модель «{}»: {}", model.id, err),
-                )
-            })?;
-
-        let mut file = fs::File::create(&temp_path).map_err(|err| {
-            (
-                500,
-                format!("Не удалось сохранить модель «{}»: {}", model.id, err),
-            )
-        })?;
-        std::io::copy(&mut response, &mut file).map_err(|err| {
-            let _ = fs::remove_file(&temp_path);
-            (
-                502,
-                format!("Не удалось записать модель «{}»: {}", model.id, err),
-            )
-        })?;
-        file.flush().map_err(|err| {
-            let _ = fs::remove_file(&temp_path);
-            (
-                500,
-                format!("Не удалось завершить запись модели «{}»: {}", model.id, err),
-            )
-        })?;
-        fs::rename(&temp_path, &path).map_err(|err| {
-            let _ = fs::remove_file(&temp_path);
-            (
-                500,
-                format!("Не удалось установить модель «{}»: {}", model.id, err),
-            )
-        })?;
+        blocking_model_download::download(model.url, &path)?;
     }
 
     write_model_marker(config, model)?;

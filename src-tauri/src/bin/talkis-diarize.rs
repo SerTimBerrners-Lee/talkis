@@ -1,3 +1,7 @@
+#[path = "../blocking_model_download.rs"]
+mod blocking_model_download;
+#[path = "../disk_space.rs"]
+mod disk_space;
 use hound::WavReader;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -8,7 +12,6 @@ use std::io::{Cursor, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SERVER_NAME: &str = "talkis-diarize";
@@ -20,7 +23,6 @@ const EMBEDDING_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/down
 const MAX_REQUEST_BYTES: usize = 1024 * 1024 * 1024;
 const PORTABLE_PYTHON_VERSION: &str = "3.12.13";
 const PORTABLE_PYTHON_RELEASE: &str = "20260510";
-static REQUEST_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 const SHERPA_PYTHON_VALIDATE_SCRIPT: &str = r#"
 import sys
@@ -405,12 +407,46 @@ fn install_model(config: &RuntimeConfig, requested: &str) -> Result<String, (u16
             format!("Не удалось подготовить директорию модели: {}", err),
         )
     })?;
-    download_file_if_missing(
-        SEGMENTATION_URL,
-        &segmentation_path(config),
-        SEGMENTATION_FILE,
-    )?;
-    download_file_if_missing(EMBEDDING_URL, &embedding_path(config), EMBEDDING_FILE)?;
+    // The model files and Python environment may be installed on different volumes.
+    let python = venv_python_path(&config.data_dir.join("sherpa-onnx-venv"));
+    if !python.is_file() {
+        check_sherpa_install_space(&config.data_dir)?;
+    }
+    let mut files = Vec::new();
+    for (url, path) in [
+        (SEGMENTATION_URL, segmentation_path(config)),
+        (EMBEDDING_URL, embedding_path(config)),
+    ] {
+        if !path.is_file() {
+            files.push((url, path));
+        }
+    }
+    if !files.is_empty() {
+        disk_space::ensure(&dir, 0).map_err(|e| (507, e))?;
+        let client = reqwest::blocking::Client::new();
+        let mut total = 0u64;
+        for (url, _) in &files {
+            if let Ok(head) = client
+                .head(*url)
+                .timeout(std::time::Duration::from_secs(10))
+                .send()
+            {
+                if head.status().is_success() {
+                    total = total.saturating_add(
+                        head.headers()
+                            .get(reqwest::header::CONTENT_LENGTH)
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(0),
+                    );
+                }
+            }
+        }
+        disk_space::ensure(&dir, total).map_err(|e| (507, e))?;
+    }
+    for (url, path) in files {
+        blocking_model_download::download(url, &path)?;
+    }
     ensure_sherpa_runtime(config)?;
     fs::write(
         marker_path(config),
@@ -430,34 +466,6 @@ fn install_model(config: &RuntimeConfig, requested: &str) -> Result<String, (u16
     })?;
 
     Ok(MODEL_ID.to_string())
-}
-
-fn download_file_if_missing(url: &str, path: &Path, label: &str) -> Result<(), (u16, String)> {
-    if path.is_file() {
-        return Ok(());
-    }
-
-    let temp_path = path.with_extension("download");
-    let mut response = reqwest::blocking::get(url)
-        .and_then(|response| response.error_for_status())
-        .map_err(|err| (502, format!("Не удалось скачать {}: {}", label, err)))?;
-    let mut file = fs::File::create(&temp_path)
-        .map_err(|err| (500, format!("Не удалось сохранить {}: {}", label, err)))?;
-    std::io::copy(&mut response, &mut file).map_err(|err| {
-        let _ = fs::remove_file(&temp_path);
-        (502, format!("Не удалось записать {}: {}", label, err))
-    })?;
-    file.flush().map_err(|err| {
-        let _ = fs::remove_file(&temp_path);
-        (
-            500,
-            format!("Не удалось завершить запись {}: {}", label, err),
-        )
-    })?;
-    fs::rename(&temp_path, path).map_err(|err| {
-        let _ = fs::remove_file(&temp_path);
-        (500, format!("Не удалось установить {}: {}", label, err))
-    })
 }
 
 fn delete_model(config: &RuntimeConfig, requested: &str) -> Result<String, (u16, String)> {
@@ -605,8 +613,18 @@ fn resolve_sherpa_binary() -> Option<PathBuf> {
     None
 }
 
+fn check_sherpa_install_space(directory: &Path) -> Result<(), (u16, String)> {
+    // Budget for a portable interpreter, wheel extraction and the installed environment.
+    disk_space::ensure(directory, 256 * disk_space::MIB).map_err(|e| (507, e))?;
+    disk_space::ensure(&env::temp_dir(), 128 * disk_space::MIB).map_err(|e| (507, e))
+}
+
 fn ensure_sherpa_runtime(config: &RuntimeConfig) -> Result<(), (u16, String)> {
     let venv_dir = config.data_dir.join("sherpa-onnx-venv");
+    if validate_sherpa_python_runtime(config, &venv_python_path(&venv_dir)) {
+        return Ok(());
+    }
+    check_sherpa_install_space(&config.data_dir)?;
     prepare_sherpa_venv(&venv_dir)?;
     if validate_sherpa_python_runtime(config, &venv_python_path(&venv_dir)) {
         return Ok(());
@@ -747,6 +765,7 @@ fn prepare_sherpa_venv(venv_dir: &Path) -> Result<(), (u16, String)> {
     }
 
     if let Err(first_error) = install_sherpa_dependencies(&venv_python) {
+        check_sherpa_install_space(venv_dir)?;
         let _ = fs::remove_dir_all(venv_dir);
         create_sherpa_venv(venv_dir, true)?;
         if let Err(second_error) = install_sherpa_dependencies(&venv_python_path(venv_dir)) {
@@ -801,7 +820,15 @@ fn create_sherpa_venv(venv_dir: &Path, force_portable_python: bool) -> Result<()
 
 fn install_sherpa_dependencies(venv_python: &Path) -> Result<(), String> {
     let output = Command::new(venv_python)
-        .args(["-m", "pip", "install", "--upgrade", "pip", "sherpa-onnx"])
+        .args([
+            "-m",
+            "pip",
+            "install",
+            "--no-cache-dir",
+            "--upgrade",
+            "pip",
+            "sherpa-onnx",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
@@ -895,25 +922,11 @@ fn install_portable_python(venv_dir: &Path) -> Result<String, (u16, String)> {
         )
     })?;
     let install_dir = portable_python_dir(&engine_dir);
-    let temp_dir = engine_dir.join(format!(
-        "python-download-{}",
-        REQUEST_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    let archive_path = engine_dir.join(format!(
-        "python-{}-{}.tar.gz.download",
-        PORTABLE_PYTHON_VERSION,
-        platform_target()
-    ));
-    let _ = fs::remove_dir_all(&temp_dir);
-    fs::create_dir_all(&temp_dir).map_err(|err| {
-        (
-            500,
-            format!(
-                "Не удалось подготовить временную папку Python runtime: {}",
-                err
-            ),
-        )
-    })?;
+    check_sherpa_install_space(&engine_dir)?;
+    fs::create_dir_all(&engine_dir).map_err(|e| (500, disk_space::write_error(e)))?;
+    let temp_dir =
+        tempfile::tempdir_in(&engine_dir).map_err(|e| (500, disk_space::write_error(e)))?;
+    let archive_path = temp_dir.path().join("python.tar.gz");
 
     let bytes = reqwest::blocking::get(asset.url)
         .and_then(|response| response.error_for_status())
@@ -931,6 +944,8 @@ fn install_portable_python(venv_dir: &Path) -> Result<String, (u16, String)> {
             )
         })?;
     verify_sha256(&bytes, asset.sha256)?;
+    disk_space::ensure(&engine_dir, (bytes.len() as u64).saturating_mul(5))
+        .map_err(|e| (507, e))?;
     fs::write(&archive_path, &bytes).map_err(|err| {
         (
             500,
@@ -943,7 +958,7 @@ fn install_portable_python(venv_dir: &Path) -> Result<String, (u16, String)> {
             "-xzf",
             &archive_path.to_string_lossy(),
             "-C",
-            &temp_dir.to_string_lossy(),
+            &temp_dir.path().to_string_lossy(),
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -955,8 +970,6 @@ fn install_portable_python(venv_dir: &Path) -> Result<String, (u16, String)> {
             )
         })?;
     if !output.status.success() {
-        let _ = fs::remove_file(&archive_path);
-        let _ = fs::remove_dir_all(&temp_dir);
         return Err((
             500,
             format!(
@@ -966,10 +979,8 @@ fn install_portable_python(venv_dir: &Path) -> Result<String, (u16, String)> {
         ));
     }
 
-    let extracted_python_dir = temp_dir.join("python");
+    let extracted_python_dir = temp_dir.path().join("python");
     if !extracted_python_dir.is_dir() {
-        let _ = fs::remove_file(&archive_path);
-        let _ = fs::remove_dir_all(&temp_dir);
         return Err((
             500,
             "Архив встроенного Python runtime имеет неожиданную структуру.".to_string(),
@@ -983,8 +994,6 @@ fn install_portable_python(venv_dir: &Path) -> Result<String, (u16, String)> {
             format!("Не удалось установить встроенный Python runtime: {}", err),
         )
     })?;
-    let _ = fs::remove_file(&archive_path);
-    let _ = fs::remove_dir_all(&temp_dir);
 
     if python_path.is_file() && python_is_supported_path(&python_path) {
         Ok(python_path.to_string_lossy().to_string())

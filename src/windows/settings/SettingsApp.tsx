@@ -299,14 +299,16 @@ function AppUpdateFooter(): ReactElement | null {
 
           {updateState.status === "error" && (
             <div
+              role="alert"
               style={{
-                fontSize: 10,
+                overflowWrap: "anywhere",
+                fontSize: 11,
                 lineHeight: 1.35,
                 color: "var(--danger)",
                 textAlign: "center",
               }}
             >
-              {t("settingsApp.updateFailed")}
+              {updateState.errorMessage || t("settingsApp.updateFailed")}
             </div>
           )}
         </div>
