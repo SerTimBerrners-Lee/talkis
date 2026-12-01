@@ -47,6 +47,12 @@ Enable **Start minimized** in Settings to keep the main Talkis window hidden on 
 
 ## Latest Changes
 
+### v0.4.14
+
+- Talkis checks available space before downloading app updates and local models, including the space needed for temporary files and extraction. If space runs out, Talkis explains how much to free and clears the incomplete download.
+- Settings and history keep their last saved version if a write fails.
+- Slow update downloads continue as long as data keeps arriving.
+
 ### v0.4.13
 
 - GigaAM v4 uses one download for Russian and English dictation. **Realtime transcription** controls whether the widget shows text as you speak or returns the text after recording. An installed earlier GigaAM version keeps working until the update has passed its startup check.
