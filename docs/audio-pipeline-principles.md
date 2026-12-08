@@ -12,6 +12,12 @@ This document is the working contract for Talkis audio changes. Future agents sh
 
 ## Pipeline Map
 
+The optional HUAWEI WATCH 5 prototype captures mono 16 kHz PCM16 in a foreground
+wearable app. The Windows companion authenticates the watch over TLS and forwards
+PCM to the installed loopback Talkis live endpoint. Explicit stop half-closes the
+PCM stream and waits for the final transcript. A dropped watch connection cancels
+delivery. See [the watch prototype](../watch/README.md) for setup and limits.
+
 Voice dictation:
 
 ```text

@@ -1,5 +1,6 @@
 import { abilityAccessCtrl, common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
+import { window } from '@kit.ArkUI';
 
 import { verifyReceiver, validHost } from '../Pairing';
 import { Recording } from '../Recording';
@@ -14,9 +15,12 @@ struct Index {
   private current?: Recording;
   private generation: number = 0;
   private ctx?: common.UIAbilityContext;
+  private resumeOnOpen: boolean = false;
+  private panel?: window.Window;
 
   aboutToAppear(): void {
     this.ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    window.getLastWindow(this.ctx).then((panel: window.Window): void => { this.panel = panel; }).catch(() => {});
     this.restore().catch(() => { this.state = 'setup'; });
   }
 
@@ -54,6 +58,7 @@ struct Index {
         if (id !== this.generation) return;
         this.state = state;
         this.hint = info;
+        this.panel?.setWindowKeepScreenOn(state === 'recording' || state === 'finishing').catch(() => {});
         if (state === 'idle') this.current = undefined;
       });
       this.current = session;
@@ -69,13 +74,24 @@ struct Index {
 
   private leave(): void {
     this.generation++;
+    this.panel?.setWindowKeepScreenOn(false).catch(() => {});
     this.current?.cancel('');
     this.current = undefined;
     if (this.state !== 'setup') this.state = 'idle';
     this.hint = '';
   }
 
-  onPageHide(): void { this.leave(); }
+  onPageHide(): void {
+    this.resumeOnOpen = this.state !== 'setup' && validHost(this.host) && /^\d{20}$/.test(this.code);
+    this.leave();
+  }
+
+  onPageShow(): void {
+    if (this.resumeOnOpen) {
+      this.resumeOnOpen = false;
+      this.begin();
+    }
+  }
 
   aboutToDisappear(): void { this.leave(); }
 
@@ -86,7 +102,7 @@ struct Index {
         if (this.state === 'setup') {
           TextInput({ placeholder: 'IPv4 компьютера', text: this.host })
             .fontSize(15).onChange((v: string): void => { this.host = v; })
-          TextInput({ placeholder: 'Код с ПК', text: this.code }).type(InputType.NumberPassword)
+          TextInput({ placeholder: 'Код с ПК', text: this.code }).type(InputType.NUMBER_PASSWORD)
             .fontSize(15).onChange((v: string): void => { this.code = v; })
           Button('Подключить').onClick(() => { this.begin(); })
         } else if (this.state === 'recording') {

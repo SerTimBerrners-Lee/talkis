@@ -9,6 +9,14 @@ interface Bootstrap {
   proof: string;
 }
 
+// Both the numeric pairing code and PEM certificates contain ASCII only.
+function asciiBytes(text: string): Uint8Array {
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+
+  return bytes;
+}
+
 export function validHost(host: string): boolean {
   if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return false;
   const parts = host.split('.').map((part: string): number => Number(part));
@@ -29,11 +37,11 @@ export async function verifyReceiver(ctx: common.UIAbilityContext, host: string,
     if (response.responseCode !== 200) throw new Error('Приёмник недоступен.');
     const record = JSON.parse(response.result as string) as Bootstrap;
     const key = await cryptoFramework.createSymKeyGenerator('HMAC').convertKey({
-      data: new Uint8Array(buffer.from(code, 'utf8'))
+      data: asciiBytes(code)
     });
     const mac = cryptoFramework.createMac('SHA256');
     await mac.init(key);
-    await mac.update({ data: new Uint8Array(buffer.from(record.certificate, 'utf8')) });
+    await mac.update({ data: asciiBytes(record.certificate) });
     const digest = await mac.doFinal();
     const expected = buffer.from(digest.data).toString('hex');
     if (expected !== record.proof) throw new Error('Код не соответствует этому компьютеру.');
