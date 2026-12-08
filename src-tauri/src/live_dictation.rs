@@ -96,6 +96,10 @@ struct LivePcmEncoder {
 }
 
 impl LiveDictationSession {
+    pub fn request_id(&self) -> &str {
+        &self.request_id
+    }
+
     pub fn feeder(&self) -> LiveDictationFeeder {
         LiveDictationFeeder {
             request_id: self.request_id.clone(),
