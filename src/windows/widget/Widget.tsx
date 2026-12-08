@@ -5,6 +5,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { cursorPosition, getCurrentWindow } from "@tauri-apps/api/window";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { recoverWidgetRecording, type RecoveredWidgetRecording } from "./services/recordingRecovery";
 import {
   IconCheck,
   IconCopy,
@@ -339,7 +340,30 @@ function isCallCapturePermissionError(error: unknown): boolean {
   );
 }
 
-export function Widget() {
+export function Widget(): React.JSX.Element | null {
+  const [recording, setRecording] = useState<RecoveredWidgetRecording | null>();
+
+  useEffect(() => {
+    let mounted = true;
+    void recoverWidgetRecording()
+      .then((active) => {
+        if (mounted) setRecording(active);
+        else active?.overlay?.dispose();
+      })
+      .catch((error) => {
+        void logError("RECORDING", `Widget startup could not check active dictation: ${String(error)}`);
+        if (mounted) setRecording(null);
+      });
+
+    return (): void => { mounted = false; };
+  }, []);
+
+  return recording === undefined ? null : <WidgetContent recoveredRecording={recording} />;
+}
+
+function WidgetContent({ recoveredRecording }: {
+  recoveredRecording: RecoveredWidgetRecording | null;
+}): React.JSX.Element {
   useEffect(() => holdBackgroundActivity("widget"), []);
 
   const { t } = useI18n();
@@ -441,6 +465,7 @@ export function Widget() {
     resizeWidget,
     toggleManualRecording,
   } = useWidgetController({
+    recoveredRecording,
     onVoiceRecordingProcessing: resumeCallMicForVoice,
     onVoiceRecordingStart: pauseCallMicForVoice,
     onVoiceRecordingStartFailed: resumeCallMicForVoice,

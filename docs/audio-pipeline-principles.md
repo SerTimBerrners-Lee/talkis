@@ -154,6 +154,13 @@ Important implementation details:
   handles in global state.
 - The native recorder owner thread is process-long and reused across recording
   sessions. Do not replace it with one short-lived OS thread per recording.
+- When only the widget document reloads, reconnect it to the active native
+  dictation before enabling input. Keep the original recording settings, live
+  request and remaining duration. A click or hotkey can finish the capture.
+  If the restored recording ends automatically, save the result to history
+  without pasting into another application.
+  Stopping a recorder must work even when the hidden widget receives no paint
+  frames.
 - Native start/stop commands run outside the UI thread. Microphone startup has
   a three-second budget so a stalled driver after Windows sleep cannot freeze
   the interface or prevent WebView fallback. Expired queued starts are skipped;

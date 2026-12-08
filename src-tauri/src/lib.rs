@@ -29,6 +29,8 @@ mod shutdown;
 mod tray;
 mod updater_storage;
 #[cfg(windows)]
+mod webview_recovery_windows;
+#[cfg(windows)]
 mod windows_titlebar;
 
 use commands::{accessibility, runtime_info, settings_window, widget};
@@ -219,6 +221,7 @@ pub fn run() {
             live_translation::stop_live_translation,
             media::prepare_media_for_transcription,
             native_voice_recorder::start_native_voice_recording,
+            native_voice_recorder::active_widget_recording,
             native_voice_recorder::pause_native_voice_recording,
             native_voice_recorder::resume_native_voice_recording,
             native_voice_recorder::stop_native_voice_recording,
@@ -261,6 +264,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Talkis")
         .run(|_, event| match event {
+            #[cfg(windows)]
+            tauri::RunEvent::ExitRequested { code: None, api, .. } if webview_recovery_windows::recreating_widget() => {
+                api.prevent_exit();
+                logger::log_info("WIDGET_WEBVIEW", "Keeping the native host alive while recreating the widget");
+            }
             tauri::RunEvent::ExitRequested { code, .. } => logger::log_info(
                 "SHUTDOWN",
                 &format!("Application exit requested: code={code:?}, pid={}", std::process::id()),

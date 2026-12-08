@@ -33,6 +33,7 @@ import { resolveInitialWidgetPosition } from "../widgetPositioning";
 import { useWidgetHotkey } from "./useWidgetHotkey";
 import { useWidgetNotice } from "./useWidgetNotice";
 import { useWidgetRecording } from "./useWidgetRecording";
+import type { RecoveredWidgetRecording } from "../services/recordingRecovery";
 import {
   selectionTranslationLanguageLabel,
   translateSelectedText,
@@ -41,6 +42,7 @@ import {
 import type { WidgetTextOverlayStatus } from "../widgetConstants";
 import {
   initialWidgetMachineState,
+  restoredWidgetMachineState,
   widgetReducer,
   WidgetAction,
   WidgetEffect,
@@ -48,6 +50,7 @@ import {
 } from "../services/widgetMachine";
 
 interface WidgetControllerOptions {
+  recoveredRecording?: RecoveredWidgetRecording | null;
   onVoiceRecordingProcessing?: () => void;
   onVoiceRecordingStart?: () => void;
   onVoiceRecordingStartFailed?: () => void;
@@ -72,6 +75,7 @@ interface WidgetControllerState {
 }
 
 export function useWidgetController({
+  recoveredRecording = null,
   onVoiceRecordingProcessing,
   onVoiceRecordingStart,
   onVoiceRecordingStartFailed,
@@ -79,12 +83,14 @@ export function useWidgetController({
   const widgetWindow = getCurrentWindow();
 
   // ── Centralized machine state ───────────────────────────────────────────
-  const machineRef = useRef<WidgetMachineState>(initialWidgetMachineState);
+  const machineRef = useRef<WidgetMachineState>(recoveredRecording
+    ? restoredWidgetMachineState(recoveredRecording.startedAt)
+    : initialWidgetMachineState);
 
   // React render state (derived from machine)
-  const [widgetState, setWidgetState] = useState<WidgetState>("idle");
+  const [widgetState, setWidgetState] = useState<WidgetState>(machineRef.current.widgetState);
   const [stream, setStream] = useState<MediaStream | null>(null);
-  const [lockedRecording, setLockedRecording] = useState(false);
+  const [lockedRecording, setLockedRecording] = useState(machineRef.current.lockedRecording);
   const [widgetScale, setWidgetScale] = useState(DEFAULT_WIDGET_SCALE);
 
   // Settings
@@ -111,7 +117,7 @@ export function useWidgetController({
       DEFAULT_WIDGET_SCALE,
     ),
   });
-  const stopAndProcessRef = useRef<() => Promise<void>>(async () => {});
+  const stopAndProcessRef = useRef<(pasteResult?: boolean) => Promise<void>>(async () => {});
   const selectionTranslationRequestRef = useRef<string | null>(null);
   const selectionTranslationAbortRef = useRef<AbortController | null>(null);
 
@@ -647,6 +653,7 @@ export function useWidgetController({
   const startRecordingRef = useRef<() => Promise<void>>(async () => {});
 
   const { startRecording } = useWidgetRecording({
+    recoveredRecording,
     settings,
     machineRef,
     dispatch,
