@@ -57,6 +57,9 @@ pub fn configure_main_widget_window(win: &WebviewWindow) -> Result<(), String> {
     }))
     .map_err(|e| e.to_string())?;
 
+    #[cfg(windows)]
+    crate::windows_idle::watch_widget(win);
+
     #[cfg(target_os = "macos")]
     {
         let main_thread_window = win.clone();
@@ -453,6 +456,8 @@ pub fn ensure_widget_text_window(app: &AppHandle) -> Result<tauri::WebviewWindow
     }
 
     let win = builder.build().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    crate::windows_idle::track_auxiliary_window(&win);
     media_permissions::allow_microphone_requests(&win);
     #[cfg(windows)]
     crate::webview_recovery_windows::observe_failures(&win);

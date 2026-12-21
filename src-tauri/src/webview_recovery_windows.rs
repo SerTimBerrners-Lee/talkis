@@ -23,11 +23,7 @@ pub(crate) fn recreating_widget() -> bool {
 pub(crate) fn observe_failures(window: &WebviewWindow) {
     if window.label() == "widget" {
         RECREATING_WIDGET.store(false, Ordering::Release);
-    } else {
-        crate::windows_idle::track_auxiliary_window(window);
     }
-
-    let is_widget = window.label() == "widget";
     let failed_window = window.clone();
     let registered = window.with_webview(move |webview| {
         let last_hang_report = Cell::new(None::<Instant>);
@@ -99,15 +95,12 @@ pub(crate) fn observe_failures(window: &WebviewWindow) {
             }
             Ok(())
         }));
-        let result = unsafe { webview.controller().CoreWebView2() }.and_then(|view| {
-            unsafe { view.add_ProcessFailed(&handler, &mut 0)? };
-            if is_widget {
-                let mut browser_pid = 0;
-                unsafe { view.BrowserProcessId(&mut browser_pid)? };
-                crate::windows_idle::monitor_browser(browser_pid);
-            }
-            Ok(())
-        });
+        let result = unsafe {
+            webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|view| view.add_ProcessFailed(&handler, &mut 0))
+        };
         if let Err(error) = result {
             logger::log_error(
                 "WIDGET_WEBVIEW",

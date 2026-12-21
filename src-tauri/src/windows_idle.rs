@@ -67,8 +67,29 @@ fn can_recover() -> bool {
         && !live_translation::is_active()
 }
 
-pub(crate) fn monitor_browser(browser_pid: u32) {
+pub(crate) fn watch_widget(window: &WebviewWindow) {
     WIDGET_IDLE.store(false, Ordering::Release);
+    let result = window.with_webview(|webview| {
+        let mut pid = 0;
+        let result = unsafe {
+            webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|view| view.BrowserProcessId(&mut pid))
+        };
+        match result {
+            Ok(()) => monitor_browser(pid),
+            Err(error) => {
+                logger::log_error("WEBVIEW_WATCH", &format!("Browser ID unavailable: {error}"))
+            }
+        }
+    });
+    if let Err(error) = result {
+        logger::log_error("WEBVIEW_WATCH", &format!("Widget unavailable: {error}"));
+    }
+}
+
+fn monitor_browser(browser_pid: u32) {
     let ui_thread = unsafe { GetCurrentThreadId() };
     let result = std::thread::Builder::new()
         .name("webview-watch".into())

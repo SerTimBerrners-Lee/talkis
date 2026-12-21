@@ -31,9 +31,10 @@ mod updater_storage;
 #[cfg(windows)]
 mod webview_recovery_windows;
 #[cfg(windows)]
-mod windows_idle;
-#[cfg(windows)]
 mod windows_titlebar;
+
+#[cfg(windows)]
+mod windows_idle;
 
 use commands::{accessibility, runtime_info, settings_window, widget};
 use tauri::{Emitter, Manager};
@@ -268,8 +269,6 @@ pub fn run() {
         .expect("error while building Talkis")
         .run(|_, event| match event {
             #[cfg(windows)]
-            tauri::RunEvent::MainEventsCleared => windows_idle::ui_progress(),
-            #[cfg(windows)]
             tauri::RunEvent::ExitRequested { code: None, api, .. } if webview_recovery_windows::recreating_widget() => {
                 api.prevent_exit();
                 logger::log_info("WIDGET_WEBVIEW", "Keeping the native host alive while recreating the widget");
@@ -280,6 +279,8 @@ pub fn run() {
             ),
             tauri::RunEvent::Exit => logger::log_info("SHUTDOWN", "Application event loop exited"),
             tauri::RunEvent::Resumed => logger::log_info("LIFECYCLE", "Application event loop resumed"),
+            #[cfg(windows)]
+            tauri::RunEvent::MainEventsCleared => windows_idle::ui_progress(),
             _ => {}
         });
 }

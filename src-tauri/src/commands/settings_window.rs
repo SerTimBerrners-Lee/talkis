@@ -58,6 +58,8 @@ fn create_settings_window(
     }
 
     let win = builder.build().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    crate::windows_idle::track_auxiliary_window(&win);
     media_permissions::allow_microphone_requests(&win);
 
     #[cfg(windows)]
