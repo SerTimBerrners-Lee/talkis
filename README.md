@@ -47,6 +47,12 @@ Enable **Start minimized** in Settings to keep the main Talkis window hidden on 
 
 ## Latest Changes
 
+### v0.4.15
+
+- On Windows, Talkis can restore the widget after a long idle period if Windows repeatedly confirms that the interface is waiting for its own WebView2 browser.
+- Automatic recovery waits while the widget is busy, a recording or live translation is active, or the settings or text window is visible.
+- The Windows widget now responds to pointer events without continuously checking the cursor position and window dimensions.
+
 ### v0.4.14
 
 - Talkis checks available space before downloading app updates and local models, including the space needed for temporary files and extraction. If space runs out, Talkis explains how much to free and clears the incomplete download.
