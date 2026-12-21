@@ -62,6 +62,7 @@ fn create_settings_window(
 
     #[cfg(windows)]
     {
+        crate::webview_recovery_windows::observe_failures(&win);
         let initial_theme = match win.theme() {
             Ok(tauri::Theme::Dark) => crate::windows_titlebar::TitlebarTheme::Dark,
             _ => crate::windows_titlebar::TitlebarTheme::Light,

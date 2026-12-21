@@ -29,6 +29,10 @@ mod shutdown;
 mod tray;
 mod updater_storage;
 #[cfg(windows)]
+mod webview_recovery_windows;
+#[cfg(windows)]
+mod windows_idle;
+#[cfg(windows)]
 mod windows_titlebar;
 
 use commands::{accessibility, runtime_info, settings_window, widget};
@@ -179,6 +183,8 @@ pub fn run() {
             widget::widget_resize,
             widget::activate_widget_for_hotkey,
             widget::sync_widget_visibility,
+            #[cfg(windows)]
+            windows_idle::report_widget_idle,
             widget::show_widget_notice,
             widget::hide_widget_notice,
             widget::expand_widget_notice,
@@ -261,6 +267,13 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Talkis")
         .run(|_, event| match event {
+            #[cfg(windows)]
+            tauri::RunEvent::MainEventsCleared => windows_idle::ui_progress(),
+            #[cfg(windows)]
+            tauri::RunEvent::ExitRequested { code: None, api, .. } if webview_recovery_windows::recreating_widget() => {
+                api.prevent_exit();
+                logger::log_info("WIDGET_WEBVIEW", "Keeping the native host alive while recreating the widget");
+            }
             tauri::RunEvent::ExitRequested { code, .. } => logger::log_info(
                 "SHUTDOWN",
                 &format!("Application exit requested: code={code:?}, pid={}", std::process::id()),

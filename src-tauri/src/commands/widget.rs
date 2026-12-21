@@ -47,6 +47,9 @@ fn centered_resize_offset(current: f64, target: f64, expanded_offset_ratio: f64)
 }
 
 pub fn configure_main_widget_window(win: &WebviewWindow) -> Result<(), String> {
+    #[cfg(windows)]
+    crate::webview_recovery_windows::observe_failures(win);
+
     win.set_resizable(false).map_err(|e| e.to_string())?;
     win.set_size(tauri::Size::Logical(tauri::LogicalSize {
         width: WIDGET_WIDTH,
@@ -412,6 +415,8 @@ pub fn ensure_widget_notice_window(app: &AppHandle) -> Result<tauri::WebviewWind
 
     let win = builder.build().map_err(|e| e.to_string())?;
     media_permissions::allow_microphone_requests(&win);
+    #[cfg(windows)]
+    crate::webview_recovery_windows::observe_failures(&win);
 
     Ok(win)
 }
@@ -449,6 +454,8 @@ pub fn ensure_widget_text_window(app: &AppHandle) -> Result<tauri::WebviewWindow
 
     let win = builder.build().map_err(|e| e.to_string())?;
     media_permissions::allow_microphone_requests(&win);
+    #[cfg(windows)]
+    crate::webview_recovery_windows::observe_failures(&win);
 
     Ok(win)
 }

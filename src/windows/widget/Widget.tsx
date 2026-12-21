@@ -54,6 +54,7 @@ import {
   transcribeFilePathOnly,
 } from "../../lib/fileTranscription";
 import { logError, logInfo } from "../../lib/logger";
+import { isWindowsPlatform } from "../../lib/platform";
 import { holdBackgroundActivity } from "../../lib/backgroundActivity";
 import { tn, useI18n } from "../../lib/i18n";
 import {
@@ -1743,6 +1744,21 @@ export function Widget() {
   };
 
   const fileDropActive = fileDropState !== "idle";
+  const widgetIdle =
+    state === "idle" &&
+    callState === "idle" &&
+    liveTranslationState === "idle" &&
+    !fileDropActive &&
+    retryProcessingSource === null;
+
+  useEffect(() => {
+    if (!isWindowsPlatform()) return;
+
+    void invoke("report_widget_idle", { idle: widgetIdle }).catch((error: unknown) => {
+      void logError("WIDGET", `Could not report widget activity: ${String(error)}`);
+    });
+  }, [widgetIdle]);
+
   const liveTranslationVisible = translationSettings.liveWidgetEnabled;
   const stackWidth = widgetStackWidth(fileDropActive, liveTranslationVisible);
   const stackHeight = widgetStackHeight(fileDropActive);
@@ -2408,6 +2424,10 @@ function IdlePill({
   const controlsVisible = isHovered;
 
   useEffect(() => {
+    // WebView2 already delivers pointer enter/leave to the transparent hit area.
+    // Avoid three round trips to the window thread every 80 ms while idle.
+    if (isWindowsPlatform()) return;
+
     let disposed = false;
     const enterMarginPx = 8;
     const leaveMarginPx = 16;
