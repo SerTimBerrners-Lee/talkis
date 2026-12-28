@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { GIGAAM_V4 } from "../../../config/gigaamV4";
+import { TINY_ASR } from "../../../config/tinyAsr";
 import { resolveBatchTranscriptionModel } from "./transcriptionModel";
 import {
   createCallLiveDictationOptions,
@@ -169,22 +170,33 @@ describe("dictation stream overlay state", () => {
     },
   );
 
-  test("uses the same GigaAM v4 download with or without live preview", () => {
-    const settings = {
-      useOwnKey: true,
-      whisperEndpoint: "http://127.0.0.1:8000",
-      whisperModel: GIGAAM_V4.model,
-      language: "ru",
-      realtimeTranscriptionEnabled: true,
-    } as AppSettings;
-    const batchSettings = { ...settings, realtimeTranscriptionEnabled: false };
+  test.each([GIGAAM_V4.model, TINY_ASR.model])(
+    "keeps %s for calls and dictation with or without live preview",
+    (model) => {
+      const settings = {
+        useOwnKey: true,
+        whisperEndpoint: "http://127.0.0.1:8000",
+        whisperModel: model,
+        language: "ru",
+        realtimeTranscriptionEnabled: true,
+      } as AppSettings;
+      const batchSettings = {
+        ...settings,
+        realtimeTranscriptionEnabled: false,
+      };
 
-    expect(createNativeLiveDictationOptions(settings, "live")?.model).toBe(
-      GIGAAM_V4.model,
-    );
-    expect(createNativeLiveDictationOptions(batchSettings, "batch")).toBeNull();
-    expect(resolveBatchTranscriptionModel(batchSettings)).toBe(GIGAAM_V4.model);
-  });
+      expect(createNativeLiveDictationOptions(settings, "live")?.model).toBe(
+        model,
+      );
+      expect(createCallLiveDictationOptions(settings, "call")?.model).toBe(
+        model,
+      );
+      expect(
+        createNativeLiveDictationOptions(batchSettings, "batch"),
+      ).toBeNull();
+      expect(resolveBatchTranscriptionModel(batchSettings)).toBe(model);
+    },
+  );
 
   test("uses an installed streaming model for call preview when the final local model is batch-only", () => {
     const settings = {

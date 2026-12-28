@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type JSX } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 
 import {
-  ONBOARDING_STT_MODELS,
+  SETUP_STT_CHOICES,
   type OnboardingSttModel,
 } from "../../config/onboardingSttModels";
 import { SETTINGS_UPDATED_EVENT } from "../../lib/hotkeyEvents";
@@ -23,7 +23,7 @@ import {
 } from "../../lib/onboarding";
 import { getSettings, saveSettings, type AppSettings } from "../../lib/store";
 import { formatErrorMessage } from "../../lib/utils";
-import { LocalSttModelCard } from "../LocalSttModelCard";
+import { LocalSttModelCard, modelLanguageLabel } from "../LocalSttModelCard";
 import { OnboardingShell } from "./OnboardingShell";
 
 const DOWNLOAD_PROGRESS_EVENT = "local-stt-model-download-progress";
@@ -73,24 +73,25 @@ export function OnboardingModelStep({
 }: {
   onContinue: (settings: AppSettings) => void;
   onSkip: () => void;
-}) {
-  const { t } = useI18n();
+}): JSX.Element {
+  const { t, lang } = useI18n();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [installedModels, setInstalledModels] = useState<string[]>([]);
   const [effectiveEndpoint, setEffectiveEndpoint] = useState<string | null>(
     null,
   );
-  const [expandedId, setExpandedId] = useState(ONBOARDING_STT_MODELS[0].id);
+  const [expandedId, setExpandedId] = useState(SETUP_STT_CHOICES[0].id);
   const [checking, setChecking] = useState(true);
   const [action, setAction] = useState<ModelActionState | null>(null);
   const [pendingDelete, setPendingDelete] = useState<OnboardingSttModel | null>(
     null,
   );
 
-  const onboardingModel = ONBOARDING_STT_MODELS[0];
-  const activeInstalledModel =
-    installedModels.includes(onboardingModel.model) &&
-    isLocalModelActive(settings, onboardingModel);
+  const activeInstalledModel = SETUP_STT_CHOICES.some(
+    (model) =>
+      installedModels.includes(model.model) &&
+      isLocalModelActive(settings, model),
+  );
   const isBusy = checking || Boolean(action && action.status !== "error");
 
   useEffect(() => {
@@ -118,7 +119,7 @@ export function OnboardingModelStep({
         const message = formatErrorMessage(error);
         logError("ONBOARDING", `Failed to list local STT models: ${message}`);
         setAction({
-          modelId: ONBOARDING_STT_MODELS[0].model,
+          modelId: SETUP_STT_CHOICES[0].model,
           status: "error",
           message: t("onboarding.model.loadFailed"),
         });
@@ -299,22 +300,10 @@ export function OnboardingModelStep({
     }
   };
 
-  const installed = installedModels.includes(onboardingModel.model);
-  const selected = installed && isLocalModelActive(settings, onboardingModel);
-  const modelAction = action?.modelId === onboardingModel.model ? action : null;
-  const downloading = modelAction?.status === "downloading";
-  const modelBusy = Boolean(modelAction && modelAction.status !== "error");
-  const statusLabel = selected
-    ? t("onboarding.model.selected")
-    : installed
-      ? t("onboarding.model.installed")
-      : t("onboarding.model.notInstalled");
-
   return (
     <OnboardingShell
       currentStep={1}
       title={t("onboarding.model.title")}
-      subtitle={t("onboarding.model.subtitle")}
       footer={
         <div
           style={{
@@ -385,121 +374,146 @@ export function OnboardingModelStep({
           </div>
         )}
 
-        <LocalSttModelCard
-          name={onboardingModel.name}
-          description={t(onboardingModel.descriptionKey)}
-          recommendedLabel={t("onboarding.model.recommended")}
-          statusLabel={statusLabel}
-          statusColor={selected ? "var(--success)" : "var(--text-low)"}
-          expanded={expandedId === onboardingModel.id}
-          onToggle={() =>
-            setExpandedId(
-              expandedId === onboardingModel.id ? "" : onboardingModel.id,
-            )
-          }
-          disclosureLabel={t(
-            expandedId === onboardingModel.id
-              ? "onboarding.model.collapse"
-              : "onboarding.model.expand",
-          )}
-          stats={{
-            storageLabel: onboardingModel.sizeLabel,
-            storageTitle: t("models.stat.downloadSizeTitle", {
-              value: onboardingModel.sizeLabel,
-            }),
-            languageLabel: t("models.languageValue.count", {
-              value: onboardingModel.languageLabel,
-            }),
-            languageTitle: t("models.stat.languagesTitle", {
-              value: t("models.languageValue.count", {
-                value: onboardingModel.languageLabel,
-              }),
-            }),
-            speedLabel: t("models.speedValue.veryFast"),
-            speedTitle: t("models.stat.speedTitle", {
-              value: t("models.speedValue.veryFast"),
-            }),
-            accuracyLabel: t("models.accuracyValue.high"),
-            accuracyTitle: t("models.stat.accuracyTitle", {
-              value: t("models.accuracyValue.high"),
-            }),
-            streamingLabel: t("models.stat.streaming"),
-          }}
-          notice={
-            modelAction?.status === "error"
-              ? { message: modelAction.message, tone: "error" }
-              : undefined
-          }
-          progress={
-            downloading
-              ? {
-                  message: modelAction.message,
-                  percent: modelAction.progress,
-                  valueLabel: modelAction.progressBytes,
-                  downloadedLabel: modelAction.progressBytes,
-                }
-              : undefined
-          }
-          connectionLabel={
-            installed
-              ? selected
-                ? t("onboarding.model.ready")
-                : t("onboarding.model.downloadedReady")
-              : t("onboarding.model.downloadHint")
-          }
-          connectionColor={selected ? "var(--success)" : "var(--text-mid)"}
-          showConnectionCheck={installed}
-          actions={
-            <>
-              {installed && !selected && !modelBusy && (
-                <button
-                  type="button"
-                  onClick={() => void selectModel(onboardingModel)}
-                  disabled={isBusy}
-                  style={secondaryActionStyle(isBusy)}
-                >
-                  <IconCheck size={14} stroke={2.5} />
-                  {t("onboarding.model.select")}
-                </button>
+        {SETUP_STT_CHOICES.map((onboardingModel) => {
+          const installed = installedModels.includes(onboardingModel.model);
+          const selected =
+            installed && isLocalModelActive(settings, onboardingModel);
+          const modelAction =
+            action?.modelId === onboardingModel.model ? action : null;
+          const downloading = modelAction?.status === "downloading";
+          const modelBusy = Boolean(
+            modelAction && modelAction.status !== "error",
+          );
+          const statusLabel = selected
+            ? t("onboarding.model.selected")
+            : installed
+              ? t("onboarding.model.installed")
+              : t("onboarding.model.notInstalled");
+          const languageLabel = modelLanguageLabel(
+            onboardingModel.languageLabel,
+            lang,
+            t,
+          );
+
+          return (
+            <LocalSttModelCard
+              key={onboardingModel.id}
+              name={onboardingModel.name}
+              description={t(onboardingModel.descriptionKey)}
+              recommendedLabel={
+                onboardingModel.recommended
+                  ? t("onboarding.model.recommended")
+                  : undefined
+              }
+              statusLabel={statusLabel}
+              statusColor={selected ? "var(--success)" : "var(--text-low)"}
+              expanded={expandedId === onboardingModel.id}
+              onToggle={() =>
+                setExpandedId(
+                  expandedId === onboardingModel.id ? "" : onboardingModel.id,
+                )
+              }
+              disclosureLabel={t(
+                expandedId === onboardingModel.id
+                  ? "onboarding.model.collapse"
+                  : "onboarding.model.expand",
               )}
-              {!modelBusy && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    installed
-                      ? setPendingDelete(onboardingModel)
-                      : void installModel(onboardingModel)
-                  }
-                  disabled={isBusy}
-                  style={
-                    installed
-                      ? secondaryActionStyle(isBusy)
-                      : primaryActionStyle(isBusy)
-                  }
-                >
-                  {installed ? (
-                    <IconTrash size={14} stroke={2.2} />
-                  ) : (
-                    <IconDownload size={14} stroke={2.2} />
+              stats={{
+                storageLabel: onboardingModel.sizeLabel,
+                storageTitle: t("models.stat.downloadSizeTitle", {
+                  value: onboardingModel.sizeLabel,
+                }),
+                languageLabel,
+                languageTitle: t("models.stat.languagesTitle", {
+                  value: languageLabel,
+                }),
+                speedLabel: t(onboardingModel.speedLabel),
+                speedTitle: t("models.stat.speedTitle", {
+                  value: t(onboardingModel.speedLabel),
+                }),
+                accuracyLabel: t(onboardingModel.accuracyLabel),
+                accuracyTitle: t("models.stat.accuracyTitle", {
+                  value: t(onboardingModel.accuracyLabel),
+                }),
+                streamingLabel: t("models.stat.streaming"),
+              }}
+              notice={
+                modelAction?.status === "error"
+                  ? { message: modelAction.message, tone: "error" }
+                  : undefined
+              }
+              progress={
+                downloading
+                  ? {
+                      message: modelAction.message,
+                      percent: modelAction.progress,
+                      valueLabel: modelAction.progressBytes,
+                      downloadedLabel: modelAction.progressBytes,
+                    }
+                  : undefined
+              }
+              connectionLabel={
+                installed
+                  ? selected
+                    ? t("onboarding.model.ready")
+                    : t("onboarding.model.downloadedReady")
+                  : t("onboarding.model.downloadHint")
+              }
+              connectionColor={selected ? "var(--success)" : "var(--text-mid)"}
+              showConnectionCheck={installed}
+              actions={
+                <>
+                  {installed && !selected && !modelBusy && (
+                    <button
+                      type="button"
+                      onClick={() => void selectModel(onboardingModel)}
+                      disabled={isBusy}
+                      style={secondaryActionStyle(isBusy)}
+                    >
+                      <IconCheck size={14} stroke={2.5} />
+                      {t("onboarding.model.select")}
+                    </button>
                   )}
-                  {installed
-                    ? t("onboarding.model.delete")
-                    : t("onboarding.model.download")}
-                </button>
-              )}
-              {downloading && (
-                <button
-                  type="button"
-                  onClick={() => void cancelDownload(onboardingModel)}
-                  style={secondaryActionStyle(false)}
-                >
-                  <IconX size={14} stroke={2.2} />
-                  {t("onboarding.model.cancel")}
-                </button>
-              )}
-            </>
-          }
-        />
+                  {!modelBusy && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        installed
+                          ? setPendingDelete(onboardingModel)
+                          : void installModel(onboardingModel)
+                      }
+                      disabled={isBusy}
+                      style={
+                        installed
+                          ? secondaryActionStyle(isBusy)
+                          : primaryActionStyle(isBusy)
+                      }
+                    >
+                      {installed ? (
+                        <IconTrash size={14} stroke={2.2} />
+                      ) : (
+                        <IconDownload size={14} stroke={2.2} />
+                      )}
+                      {installed
+                        ? t("onboarding.model.delete")
+                        : t("onboarding.model.download")}
+                    </button>
+                  )}
+                  {downloading && (
+                    <button
+                      type="button"
+                      onClick={() => void cancelDownload(onboardingModel)}
+                      style={secondaryActionStyle(false)}
+                    >
+                      <IconX size={14} stroke={2.2} />
+                      {t("onboarding.model.cancel")}
+                    </button>
+                  )}
+                </>
+              }
+            />
+          );
+        })}
       </div>
 
       {pendingDelete && (

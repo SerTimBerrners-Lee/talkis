@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { GIGAAM_V4 } from "../../../config/gigaamV4";
+import { TINY_ASR } from "../../../config/tinyAsr";
 import type { DictationStreamUpdatePayload } from "../../../lib/hotkeyEvents";
 import { logInfo } from "../../../lib/logger";
 import type { AppSettings } from "../../../lib/store";
@@ -58,6 +59,10 @@ const LOCAL_STREAMING_STT_MODELS = [
   {
     catalogIds: ["gigaam-multilingual-v2-streaming"],
     model: "ai-sage/GigaAM-Multilingual-v2-streaming",
+  },
+  {
+    catalogIds: [TINY_ASR.id],
+    model: TINY_ASR.model,
   },
 ] as const;
 const STREAMING_LOCAL_STT_MODELS = new Set<string>(

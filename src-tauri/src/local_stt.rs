@@ -1,4 +1,4 @@
-use crate::{gigaam_models, logger};
+use crate::{logger, stt_packages};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -17,11 +17,11 @@ use tokio::sync::oneshot;
 
 const WHISPER_RUNTIME_NAME: &str = "talkis-stt";
 const DIARIZATION_RUNTIME_NAME: &str = "talkis-diarize";
-#[path = "local_stt/gigaam_install.rs"]
-mod gigaam_install;
-pub(crate) use gigaam_install::verify_model as verify_gigaam_model;
+#[path = "local_stt/package_install.rs"]
+mod package_install;
+pub(crate) use package_install::verify_model as verify_stt_package;
 
-const WHISPER_RUNTIME_API_VERSION: u32 = 5;
+const WHISPER_RUNTIME_API_VERSION: u32 = 6;
 const DEFAULT_RUNTIME_MANIFEST_URL: &str = "https://talkis.ru/downloads/talkis-stt/manifest.json";
 pub const MODEL_DOWNLOAD_PROGRESS_EVENT: &str = "local-stt-model-download-progress";
 pub const LOCAL_DIARIZATION_MODEL_ID: &str = "sherpa-diarization-pyannote-titanet-int8";
@@ -656,8 +656,8 @@ pub fn delete_downloaded_model(
     model: &str,
 ) -> Result<(), String> {
     let models_dir = resolve_models_dir(app, custom_dir)?;
-    if let Some(info) = gigaam_models::find(model) {
-        return gigaam_install::delete(&models_dir, info);
+    if let Some(info) = stt_packages::find(model) {
+        return package_install::delete(&models_dir, info);
     }
     let info = local_model_info(model).ok_or_else(|| {
         format!(
@@ -702,7 +702,7 @@ fn installed_model_ids_for_runtime(kind: LocalRuntimeKind, models_dir: &Path) ->
             .filter(|model| models_dir.join(model.file_name).is_file())
             .map(|model| model.id.to_string())
             .chain(
-                gigaam_models::MODELS
+                stt_packages::MODELS
                     .iter()
                     .filter(|model| model.installed(models_dir))
                     .map(|model| model.id.to_string()),
@@ -740,7 +740,7 @@ pub fn resolve_installed_model_for_runtime(
 
     match kind {
         LocalRuntimeKind::Whisper => {
-            if let Some(model) = gigaam_models::find(requested) {
+            if let Some(model) = stt_packages::find(requested) {
                 if model.installed(&models_dir) {
                     return Ok(Some(model.id.to_string()));
                 }
@@ -749,7 +749,7 @@ pub fn resolve_installed_model_for_runtime(
                 models_dir.join(model.file_name).is_file()
             })
             .or_else(|| {
-                gigaam_models::MODELS
+                stt_packages::MODELS
                     .iter()
                     .find(|model| model.installed(&models_dir))
                     .map(|model| model.id.to_string())
@@ -767,13 +767,13 @@ pub fn resolve_installed_model_for_runtime(
     }
 }
 
-pub async fn install_gigaam_model(
+pub async fn install_stt_package(
     app: &AppHandle,
     models_url: &str,
     custom_dir: Option<&str>,
-    model: &'static gigaam_models::GigaamModel,
+    model: &'static stt_packages::SttPackage,
 ) -> Result<String, String> {
-    gigaam_install::install(app, models_url, custom_dir, model).await
+    package_install::install(app, models_url, custom_dir, model).await
 }
 
 fn resolve_installed_whisper_model(

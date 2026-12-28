@@ -6,7 +6,6 @@ mod commands;
 mod crash_diagnostics;
 mod disk_space;
 mod download_cancel;
-mod gigaam_models;
 mod history_storage;
 mod hotkey_capture;
 mod hotkey_manager;
@@ -26,6 +25,7 @@ mod preferences;
 mod prompt_config;
 pub mod realtime;
 mod shutdown;
+mod stt_packages;
 mod tray;
 mod updater_storage;
 #[cfg(windows)]

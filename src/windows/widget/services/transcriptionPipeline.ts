@@ -297,6 +297,10 @@ function toUserFacingErrorMessage(
   const normalized = raw.toLowerCase();
   const isLocalStt = isLocalSttSettings(settings);
 
+  if (normalized.includes("tinyasr_language_not_supported")) {
+    return tn("tinyAsr.languageNotSupported");
+  }
+
   const missingModelMatch = raw.match(
     /Model ['"]([^'"]+)['"] is not installed locally/i,
   );

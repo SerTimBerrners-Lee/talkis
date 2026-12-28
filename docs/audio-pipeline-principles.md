@@ -233,6 +233,8 @@ Rules:
 - Native voice recording should already produce this format.
 - `media::convert_audio_to_local_stt_wav()` must skip ffmpeg when input is already ready.
 - File transcription should also skip ffmpeg for ready WAV files that fit into one STT request.
+- Telegram TinyASR uses the [Rust library](https://github.com/dkaraush/tinyasr) (GPL-3.0-or-later) and the [pinned Telegram pack](https://huggingface.co/TelegramMessenger/TinyASR/tree/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models) (GPL-3.0). The bundled sidecar reads the compressed English/Russian/Ukrainian recognizer, Silero voice detector and tinypar paragraph model directly. No external ONNX runtime is required. The installer verifies every file and checks the sidecar before marking the package ready.
+- With TinyASR, auto-detection covers only the three packaged languages. An explicit language constrains decoding. Each live audio source has its own session. Finalize it on input close and apply paragraph replacements to the entire committed text. Files and buffered recordings use the full-context decoder with word times for local speaker assignment.
 - GigaAM v3 E2E RNNT is a non-streaming, short-form model. Keep ordinary dictation on the batch path and split file transcription into chunks no longer than 25 seconds.
 - GigaAM v4 RNN-T and GigaAM Multilingual v2 use ONNX Runtime on the CPU after recording. They share the same WAV input, use the formatted decoder output, and handle at most 30 seconds per inference. Their packaged decoder does not report alignment timestamps.
 - New GigaAM v4 installations use the streaming package. The realtime transcription setting controls whether Talkis shows draft text during recording or runs the same installed package after recording. An existing batch-only v4 installation remains usable throughout the upgrade. GigaAM Multilingual v2 Streaming also uses the streaming path. Each recording keeps its own audio overlap, encoder cache, and decoder state. Talkis processes buffered audio before publishing the final text and can recognize a saved recording with the same package if the live connection fails.
@@ -395,7 +397,7 @@ current marker.
 
 Local speaker diarization uses:
 
-- local Whisper segments with timestamps;
+- local Whisper segments or TinyASR words with timestamps;
 - local diarization runtime segments;
 - overlap/nearest matching in `ai.rs`;
 - final formatting in `format_speaker_transcript()`.

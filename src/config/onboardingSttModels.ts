@@ -1,5 +1,6 @@
 import type { MsgKey } from "../lib/i18n";
 import { GIGAAM_V4 } from "./gigaamV4";
+import { TINY_ASR } from "./tinyAsr";
 
 export interface OnboardingSttModel {
   id: string;
@@ -62,6 +63,13 @@ export const ONBOARDING_STT_MODELS: OnboardingSttModel[] = [
     accuracyLabel: "onboarding.model.accuracyMedium",
   },
   {
+    ...TINY_ASR,
+    sizeLabel: "34 MB",
+    languageLabel: "3",
+    speedLabel: "onboarding.model.speedVeryFast",
+    accuracyLabel: "onboarding.model.accuracyHigh",
+  },
+  {
     id: GIGAAM_V4.id,
     name: GIGAAM_V4.name,
     model: GIGAAM_V4.model,
@@ -102,3 +110,8 @@ export const ONBOARDING_STT_MODELS: OnboardingSttModel[] = [
     accuracyLabel: "onboarding.model.accuracyHigh",
   },
 ];
+
+export const SETUP_STT_CHOICES = ONBOARDING_STT_MODELS.filter(
+  (model) =>
+    model.id === DEFAULT_ONBOARDING_STT_MODEL_ID || model.id === TINY_ASR.id,
+);

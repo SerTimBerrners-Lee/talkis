@@ -7,6 +7,7 @@ import { logError, logInfo } from "./logger";
 import { beginProcessing, finishProcessing } from "./processingControl";
 import { formatErrorMessage } from "./utils";
 import { tn } from "./i18n";
+import { resolveDiarizationModel } from "./diarizationModels";
 
 const fileInterruptedMessage = (): string => tn("fileTranscription.interrupted");
 
@@ -17,16 +18,6 @@ const FILE_TRANSCRIPTION_PROGRESS_EVENT = "file-transcription-progress";
 const DIARIZED_WHISPER_ENDPOINT = "http://127.0.0.1:8000";
 const DIARIZED_WHISPER_MODEL = "whisper-large-v3-turbo";
 const CLOUD_CAPABILITIES_CACHE_MS = 60_000;
-const DIARIZED_WHISPER_MODEL_OPTIONS = [
-  "whisper-large-v3-turbo",
-  "whisper-large-v3",
-  "whisper-medium",
-  "whisper-small",
-  "whisper-base",
-  "whisper-tiny",
-] as const;
-const STRONG_DIARIZED_WHISPER_MODELS = new Set(["whisper-large-v3-turbo", "whisper-large-v3", "whisper-medium"]);
-
 const DIRECT_EXTENSIONS = new Set(["flac", "mp3", "mp4", "mpeg", "mpga", "m4a", "ogg", "wav", "webm"]);
 const MIME_BY_EXTENSION: Record<string, string> = {
   flac: "audio/flac",
@@ -274,7 +265,7 @@ function buildFilePathRequestSettings(
   return {
     whisperApiKey: null,
     whisperEndpoint: DIARIZED_WHISPER_ENDPOINT,
-    whisperModel: getDiarizedWhisperModel(settings),
+    whisperModel: resolveDiarizationModel(settings)?.model ?? DIARIZED_WHISPER_MODEL,
     useOwnKey: true,
     deviceToken: null,
   };
@@ -340,25 +331,6 @@ export async function canUseCloudSpeakerDiarization(settings: AppSettings, force
   }
 }
 
-function getDiarizedWhisperModel(settings: AppSettings): string {
-  const currentModel = (settings.whisperModel || "").trim().toLowerCase();
-  const currentOption = DIARIZED_WHISPER_MODEL_OPTIONS.find((model) => (
-    model.toLowerCase() === currentModel && settings.localModels?.[model]?.status === "downloaded"
-  ));
-
-  if (currentOption && STRONG_DIARIZED_WHISPER_MODELS.has(currentOption)) {
-    return currentOption;
-  }
-
-  const strongestDownloadedOption = DIARIZED_WHISPER_MODEL_OPTIONS.find((model) => (
-    STRONG_DIARIZED_WHISPER_MODELS.has(model) && settings.localModels?.[model]?.status === "downloaded"
-  ));
-
-  return strongestDownloadedOption || currentOption || DIARIZED_WHISPER_MODEL_OPTIONS.find((model) => (
-    settings.localModels?.[model]?.status === "downloaded"
-  )) || DIARIZED_WHISPER_MODEL;
-}
-
 export function formatFileSize(bytes: number): string {
   if (bytes <= 0) {
     return tn("fileTranscription.sizeBytes", { value: 0 });
@@ -412,6 +384,10 @@ export function toFileTranscriptionErrorMessage(
     normalized.includes("local stt runtime") ||
     normalized.includes("127.0.0.1") ||
     normalized.includes("localhost");
+
+  if (normalized.includes("tinyasr_language_not_supported")) {
+    return tn("tinyAsr.languageNotSupported");
+  }
 
   if (normalized.includes("ffmpeg") || normalized.includes("медиаконвертер")) {
     return tn("fileTranscription.errMediaConverterUnavailable");

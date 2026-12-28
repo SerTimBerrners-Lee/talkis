@@ -9,8 +9,8 @@ use tokio::io::AsyncWriteExt;
 
 use crate::disk_space::{self, write_error, TransferSpace};
 use crate::download_cancel;
-use crate::gigaam_models::{self, Archive, GigaamModel};
 use crate::logger;
+use crate::stt_packages::{self, Archive, SttPackage};
 
 use super::{
     emit_download_progress, emit_model_download_progress_message, model_download_progress,
@@ -33,7 +33,7 @@ const ONNX_LINUX: (&str, &str, u64) = (
 );
 static INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-fn cancelled(model: &GigaamModel) -> Result<(), String> {
+fn cancelled(model: &SttPackage) -> Result<(), String> {
     if download_cancel::is_cancel_requested(model.id) {
         Err(download_cancel::CANCELLED_MESSAGE.into())
     } else {
@@ -61,7 +61,7 @@ fn sha256_file(path: &Path) -> Result<String, String> {
 
 async fn download(
     client: &reqwest::Client,
-    model: &GigaamModel,
+    model: &SttPackage,
     asset: (&str, &str, u64),
     path: &Path,
     mut progress: impl FnMut(u64),
@@ -82,7 +82,7 @@ async fn download(
         }
     }
 
-    let directory = path.parent().ok_or("Не найдена папка GigaAM.")?;
+    let directory = path.parent().ok_or("Не найдена папка модели.")?;
     let mut space = TransferSpace::new(directory, Some(expected_bytes))?;
     let mut response = client
         .get(url)
@@ -117,7 +117,7 @@ async fn download(
             }
         }
         if bytes != expected_bytes || hex::encode(digest.finalize()) != expected_hash {
-            return Err("Контрольная сумма файла GigaAM не совпала.".into());
+            return Err("Контрольная сумма файла модели не совпала.".into());
         }
         file.flush().await.map_err(write_error)?;
         file.sync_all().await.map_err(write_error)?;
@@ -136,7 +136,7 @@ async fn download(
 fn extract_runtime(archive: &Path, directory: &Path) -> Result<(), String> {
     let mut archive =
         zip::ZipArchive::new(fs::File::open(archive).map_err(io_error)?).map_err(io_error)?;
-    let library = gigaam_models::runtime_library_name();
+    let library = stt_packages::runtime_library_name();
     for (entry, file_name) in [
         ("onnxruntime/LICENSE".to_string(), "LICENSE"),
         (
@@ -161,7 +161,7 @@ fn extract_runtime(archive: &Path, directory: &Path) -> Result<(), String> {
 fn unpack_model_archive(
     path: &Path,
     models: &Path,
-    model: &GigaamModel,
+    model: &SttPackage,
     layout: &Archive,
 ) -> Result<(), String> {
     let mut archive = tar::Archive::new(fs::File::open(path).map_err(io_error)?);
@@ -216,7 +216,7 @@ async fn ensure_model_archive(
     app: &AppHandle,
     client: &reqwest::Client,
     models: &Path,
-    model: &'static GigaamModel,
+    model: &'static SttPackage,
     layout: &'static Archive,
     total: u64,
 ) -> Result<(), String> {
@@ -294,11 +294,11 @@ async fn ensure_model_archive(
 async fn ensure_onnx(
     client: &reqwest::Client,
     models: &Path,
-    model: &GigaamModel,
+    model: &SttPackage,
 ) -> Result<(), String> {
-    let directory = gigaam_models::runtime_directory(models);
+    let directory = stt_packages::runtime_directory(models);
     if directory
-        .join(gigaam_models::runtime_library_name())
+        .join(stt_packages::runtime_library_name())
         .is_file()
     {
         return Ok(());
@@ -330,7 +330,7 @@ pub(super) async fn install(
     app: &AppHandle,
     models_url: &str,
     custom_dir: Option<&str>,
-    model: &'static GigaamModel,
+    model: &'static SttPackage,
 ) -> Result<String, String> {
     let _guard = INSTALL_LOCK.lock().await;
     download_cancel::clear(model.id);
@@ -346,7 +346,7 @@ async fn install_inner(
     app: &AppHandle,
     models_url: &str,
     custom_dir: Option<&str>,
-    model: &'static GigaamModel,
+    model: &'static SttPackage,
 ) -> Result<String, String> {
     let models = super::resolve_models_dir(app, custom_dir)?;
     let ready = model.ready_marker(&models);
@@ -375,7 +375,7 @@ async fn install_inner(
         "preparing",
         0,
         Some(total),
-        "Подготавливаем локальный движок GigaAM.",
+        "Подготавливаем локальную модель.",
     );
     let mut missing_bytes = 0;
     let mut needs_archive = false;
@@ -402,9 +402,10 @@ async fn install_inner(
     {
         missing_bytes += archive_bytes;
     }
-    if !gigaam_models::runtime_directory(&models)
-        .join(gigaam_models::runtime_library_name())
-        .is_file()
+    if model.needs_onnx_runtime()
+        && !stt_packages::runtime_directory(&models)
+            .join(stt_packages::runtime_library_name())
+            .is_file()
     {
         // Space for the pinned wheel plus its native library on supported platforms.
         missing_bytes += 64 * disk_space::MIB;
@@ -412,7 +413,9 @@ async fn install_inner(
     if missing_bytes > 0 {
         disk_space::ensure(&models, missing_bytes)?;
     }
-    ensure_onnx(&client, &models, model).await?;
+    if model.needs_onnx_runtime() {
+        ensure_onnx(&client, &models, model).await?;
+    }
     if let Some(archive) = model.archive.as_ref() {
         ensure_model_archive(app, &client, &models, model, archive, total).await?;
     }
@@ -448,7 +451,7 @@ async fn install_inner(
         "preparing",
         downloaded,
         Some(total),
-        "Проверяем запуск модели GigaAM.",
+        "Проверяем запуск модели.",
     );
     let base = super::ensure_runtime(app, &client, models_url, custom_dir).await?;
     verify_model(&base, model).await?;
@@ -460,7 +463,7 @@ async fn install_inner(
     tokio::fs::rename(pending, ready).await.map_err(io_error)?;
     logger::log_info(
         "LOCAL_STT",
-        &format!("GigaAM readiness verified: model={}", model.id),
+        &format!("Package readiness verified: model={}", model.id),
     );
     emit_download_progress(
         app,
@@ -469,7 +472,7 @@ async fn install_inner(
     Ok(base)
 }
 
-pub(crate) async fn verify_model(base: &str, model: &GigaamModel) -> Result<(), String> {
+pub(crate) async fn verify_model(base: &str, model: &SttPackage) -> Result<(), String> {
     let response = super::local_runtime_http_client()
         .post(format!("{base}/v1/models/verify"))
         .timeout(Duration::from_secs(90))
@@ -491,7 +494,7 @@ pub(crate) async fn verify_model(base: &str, model: &GigaamModel) -> Result<(), 
     Ok(())
 }
 
-pub(super) fn delete(models: &Path, model: &GigaamModel) -> Result<(), String> {
+pub(super) fn delete(models: &Path, model: &SttPackage) -> Result<(), String> {
     if let Ok(_guard) = INSTALL_LOCK.try_lock() {
         let archive = model
             .archive
@@ -513,5 +516,44 @@ pub(super) fn delete(models: &Path, model: &GigaamModel) -> Result<(), String> {
         }
         return Ok(());
     }
-    Err("Дождитесь окончания установки GigaAM.".into())
+    Err("Дождитесь окончания установки модели.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stt_packages::{TINYASR_ASR, TINYASR_ID};
+
+    #[tokio::test]
+    async fn tinyasr_cancellation_and_removal_leave_other_packages_intact() {
+        let root = tempfile::tempdir().unwrap();
+        let models = root.path();
+        let package = stt_packages::find(TINYASR_ID).unwrap();
+        let other = stt_packages::find(stt_packages::V4_STREAMING_ID).unwrap();
+        fs::create_dir(models.join(other.prefix)).unwrap();
+        fs::write(other.ready_marker(models), other.id).unwrap();
+        fs::create_dir(models.join(package.prefix)).unwrap();
+        let path = package.path(models, TINYASR_ASR);
+
+        download_cancel::request_cancel(package.id);
+        let result = download(&reqwest::Client::new(), package, ("", "", 1), &path, |_| {}).await;
+        download_cancel::clear(package.id);
+        assert_eq!(result.unwrap_err(), download_cancel::CANCELLED_MESSAGE);
+        assert!(!path.exists());
+
+        for asset in package.assets {
+            fs::write(package.path(models, asset.suffix), b"test").unwrap();
+        }
+        fs::write(package.ready_marker(models), package.id).unwrap();
+        delete(models, package).unwrap();
+        assert!(!package.ready_marker(models).exists());
+        assert!(package
+            .assets
+            .iter()
+            .all(|a| !package.path(models, a.suffix).exists()));
+        assert_eq!(
+            fs::read_to_string(other.ready_marker(models)).unwrap(),
+            other.id
+        );
+    }
 }

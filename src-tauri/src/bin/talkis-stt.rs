@@ -20,14 +20,16 @@ use transcribe_cpp::{
 
 #[path = "talkis-stt/gigaam.rs"]
 mod gigaam;
-#[allow(dead_code)] // Shared download metadata is used by the app, not the sidecar.
-#[path = "../gigaam_models.rs"]
-mod gigaam_models;
 #[path = "talkis-stt/gigaam_stream.rs"]
 mod gigaam_stream;
+#[allow(dead_code)] // Shared download metadata is used by the app, not the sidecar.
+#[path = "../stt_packages.rs"]
+mod stt_packages;
+#[path = "talkis-stt/tiny_asr.rs"]
+mod tiny_asr;
 
 const SERVER_NAME: &str = "talkis-stt";
-const RUNTIME_API_VERSION: u32 = 5;
+const RUNTIME_API_VERSION: u32 = 6;
 const MAX_REQUEST_BYTES: usize = 128 * 1024 * 1024;
 const WHISPER_RUN_EXT_KIND: u32 = 0x4E524857;
 const PARAKEET_STREAM_EXT_KIND: u32 = 0x54534B50;
@@ -496,9 +498,11 @@ fn route_request(request: &HttpRequest, config: &RuntimeConfig) -> (u16, String)
         ("POST", "/v1/models/verify") => {
             let model = serde_json::from_slice::<serde_json::Value>(&request.body)
                 .ok()
-                .and_then(|json| gigaam_models::find(json["model"].as_str()?));
+                .and_then(|json| stt_packages::find(json["model"].as_str()?));
             match model {
-                Some(model) => match if model.supports_streaming() {
+                Some(model) => match if model.id == stt_packages::TINYASR_ID {
+                    tiny_asr::verify(&config.models_dir, model)
+                } else if model.supports_streaming() {
                     gigaam_stream::verify(&config.models_dir, model)
                 } else {
                     gigaam::verify(&config.models_dir, model)
@@ -508,7 +512,7 @@ fn route_request(request: &HttpRequest, config: &RuntimeConfig) -> (u16, String)
                 },
                 None => (
                     400,
-                    json!({ "error": { "message": "Unknown GigaAM model" } }).to_string(),
+                    json!({ "error": { "message": "Неизвестная локальная модель." } }).to_string(),
                 ),
             }
         }
@@ -699,7 +703,7 @@ fn installed_models(config: &RuntimeConfig) -> Vec<String> {
         .filter(|model| model_path(config, model).is_file())
         .map(|model| model.id.to_string())
         .chain(
-            gigaam_models::MODELS
+            stt_packages::MODELS
                 .iter()
                 .filter(|model| model.installed(&config.models_dir))
                 .map(|model| model.id.to_string()),
@@ -716,7 +720,10 @@ fn transcribe(request: &HttpRequest, config: &RuntimeConfig) -> Result<String, (
         .get("model")
         .map(String::as_str)
         .unwrap_or("whisper-tiny");
-    if let Some(model) = gigaam_models::find(requested_model) {
+    if let Some(model) = stt_packages::find(requested_model) {
+        if model.id == stt_packages::TINYASR_ID {
+            return tiny_asr::transcribe(config, model, multipart);
+        }
         return transcribe_gigaam(config, model, multipart);
     }
     let model = find_model(requested_model).ok_or_else(|| {
@@ -816,7 +823,7 @@ fn transcribe(request: &HttpRequest, config: &RuntimeConfig) -> Result<String, (
 
 fn transcribe_gigaam(
     config: &RuntimeConfig,
-    model: &'static gigaam_models::GigaamModel,
+    model: &'static stt_packages::SttPackage,
     multipart: MultipartData,
 ) -> Result<String, (u16, String)> {
     if !model.installed(&config.models_dir) {
@@ -879,6 +886,11 @@ fn transcribe_streaming(
         .get("model")
         .map(String::as_str)
         .unwrap_or("whisper-tiny");
+    if let Some(model) =
+        stt_packages::find(requested_model).filter(|model| model.id == stt_packages::TINYASR_ID)
+    {
+        return tiny_asr::stream(config, model, multipart, writer);
+    }
     let model = find_model(requested_model).ok_or_else(|| {
         (
             404,
@@ -970,8 +982,11 @@ fn transcribe_live(
         .get("model")
         .map(String::as_str)
         .unwrap_or("whisper-tiny");
-    if let Some(model) = gigaam_models::find(requested_model) {
+    if let Some(model) = stt_packages::find(requested_model) {
         let language = fields.get("language").map(String::as_str).unwrap_or("auto");
+        if model.id == stt_packages::TINYASR_ID {
+            return tiny_asr::live(config, model, language, &request.body, connection);
+        }
         return transcribe_gigaam_live(config, model, language, &request.body, connection);
     }
     let model = find_model(requested_model).ok_or_else(|| {
@@ -1106,7 +1121,7 @@ fn gigaam_live_error(error: String) -> (u16, String) {
 
 fn transcribe_gigaam_live(
     config: &RuntimeConfig,
-    model: &'static gigaam_models::GigaamModel,
+    model: &'static stt_packages::SttPackage,
     language: &str,
     initial_pcm: &[u8],
     connection: &mut TcpStream,
@@ -1128,6 +1143,20 @@ fn transcribe_gigaam_live(
         engine.new_state(language)
     })
     .map_err(gigaam_live_error)?;
+    stream_live_pcm(initial_pcm, connection, |audio, finish| {
+        gigaam_stream::with_engine(&config.models_dir, model, |engine| {
+            engine.accept(&mut state, audio, finish)?;
+            engine.text(&state)
+        })
+        .map_err(gigaam_live_error)
+    })
+}
+
+fn stream_live_pcm(
+    initial_pcm: &[u8],
+    connection: &mut TcpStream,
+    mut recognize: impl FnMut(&[f32], bool) -> Result<String, (u16, String)>,
+) -> Result<(), (u16, String)> {
     write_ndjson_headers(connection)?;
     write_streaming_event(connection, "started", "", None)?;
 
@@ -1139,27 +1168,19 @@ fn transcribe_gigaam_live(
         loop {
             let audio = take_live_pcm16_samples(&mut pending_pcm, data);
             if !audio.is_empty() {
-                let text = gigaam_stream::with_engine(&config.models_dir, model, |engine| {
-                    engine.accept(&mut state, &audio, false)?;
-                    engine.text(&state)
-                })
-                .map_err(gigaam_live_error)?;
+                let text = recognize(&audio, false)?;
                 write_streaming_partial_if_changed(connection, &mut last_text, &text)?;
             }
             let count = connection
                 .read(&mut buffer)
-                .map_err(|err| gigaam_live_error(err.to_string()))?;
+                .map_err(|err| (500, format!("Не удалось прочитать аудиопоток: {err}")))?;
             if count == 0 {
                 break;
             }
             data = &buffer[..count];
         }
 
-        let final_text = gigaam_stream::with_engine(&config.models_dir, model, |engine| {
-            engine.accept(&mut state, &[], true)?;
-            engine.text(&state)
-        })
-        .map_err(gigaam_live_error)?;
+        let final_text = recognize(&[], true)?;
         write_streaming_event(connection, "final", &final_text, None)
     })();
     if let Err((_, message)) = result {
@@ -1716,6 +1737,27 @@ fn percent_decode(value: &str) -> String {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn tinyasr_verification_rejects_missing_assets_before_model_selection() {
+        let root = tempfile::tempdir().unwrap();
+        let config = RuntimeConfig {
+            host: "127.0.0.1".into(),
+            port: 0,
+            data_dir: root.path().to_owned(),
+            models_dir: root.path().to_owned(),
+        };
+        let request = HttpRequest {
+            method: "POST".into(),
+            path: "/v1/models/verify".into(),
+            headers: HashMap::new(),
+            body: serde_json::to_vec(&json!({ "model": stt_packages::TINYASR_ID })).unwrap(),
+        };
+        let (status, body) = route_request(&request, &config);
+        assert_eq!(status, 500);
+        assert!(body.contains("TinyASR"));
+        assert!(installed_models(&config).is_empty());
+    }
 
     #[test]
     fn low_signal_audio_is_detected_before_model_run() {

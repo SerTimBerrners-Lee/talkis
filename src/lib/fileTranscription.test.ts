@@ -16,6 +16,17 @@ function settings(overrides: Partial<AppSettings>): AppSettings {
 }
 
 describe("file transcription error messages", () => {
+  it("shows the supported TinyASR languages when a selected language is unavailable", () => {
+    const message = toFileTranscriptionErrorMessage(
+      new Error("Whisper API error (400 Bad Request): tinyasr_language_not_supported"),
+      { settings: settings({}) },
+    );
+
+    expect(message).toBe(
+      "Для TinyASR выберите русский, английский, украинский или автоопределение языка.",
+    );
+  });
+
   it("does not show API key auth text for local STT 401 errors", () => {
     const message = toFileTranscriptionErrorMessage(
       new Error("Whisper API error (401 Unauthorized): invalid api key"),

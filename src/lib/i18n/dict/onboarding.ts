@@ -7,10 +7,6 @@ export const onboarding = {
     ru: "Скачайте модель распознавания",
     en: "Download a speech recognition model",
   },
-  "onboarding.model.subtitle": {
-    ru: "Начните с NVIDIA Nemotron, быстрой локальной модели для диктовки. Позже модель можно заменить в настройках.",
-    en: "Start with NVIDIA Nemotron, a fast local dictation model. You can replace it later in Settings.",
-  },
   "onboarding.model.checking": {
     ru: "Проверяем установленные модели…",
     en: "Checking installed models…",

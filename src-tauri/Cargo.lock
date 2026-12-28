@@ -5866,6 +5866,7 @@ dependencies = [
  "ct2rs",
  "dirs 5.0.1",
  "enigo",
+ "flate2",
  "fs2",
  "futures-util",
  "handy-keys",
@@ -5899,6 +5900,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tempfile",
+ "tinyasr",
  "tokio",
  "tokio-tungstenite",
  "transcribe-cpp",
@@ -6556,6 +6558,12 @@ checksum = "2c9d3793400a45f954c52e73d068316d76b6f4e36977e3fcebb13a2721e80237"
 dependencies = [
  "crunchy",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "535bb570b41437c9e33f180bcd2a36182c0c6a312b115cfb6cdaa7f48ab85a22"
 
 [[package]]
 name = "tinystr"

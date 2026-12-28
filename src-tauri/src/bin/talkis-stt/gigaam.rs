@@ -9,7 +9,7 @@ use ort::value::Tensor;
 use rustfft::{num_complex::Complex32, Fft, FftPlanner};
 use sentencepiece_rs::SentencePieceProcessor;
 
-use crate::gigaam_models::{self, GigaamModel, MULTILINGUAL_ID};
+use crate::stt_packages::{self, SttPackage, MULTILINGUAL_ID};
 
 pub(super) const WINDOW: usize = 320;
 pub(super) const HOP: usize = 160;
@@ -34,7 +34,7 @@ pub(super) fn language_vector(language: &str) -> Result<Tensor<f32>, String> {
 }
 
 struct Recognizer {
-    model: &'static GigaamModel,
+    model: &'static SttPackage,
     mel: MelFrontend,
     encoder: Session,
     decoder: Session,
@@ -58,7 +58,7 @@ pub(super) fn init_runtime(models: &Path) -> Result<(), String> {
     let mut initialized = RUNTIME.lock().map_err(error)?;
     if !*initialized {
         let runtime =
-            gigaam_models::runtime_directory(models).join(gigaam_models::runtime_library_name());
+            stt_packages::runtime_directory(models).join(stt_packages::runtime_library_name());
         ort::init_from(runtime).map_err(error)?.commit();
         *initialized = true;
     }
@@ -167,7 +167,7 @@ impl MelFrontend {
 }
 
 impl Recognizer {
-    fn load(models: &Path, model: &'static GigaamModel) -> Result<Self, String> {
+    fn load(models: &Path, model: &'static SttPackage) -> Result<Self, String> {
         init_runtime(models)?;
         let mel = MelFrontend::load(&model.path(models, "_mel.npz"))?;
         let encoder = load_session(&model.path(models, "_encoder.int8.onnx"))?;
@@ -227,7 +227,7 @@ impl Recognizer {
 
 fn with_recognizer<T>(
     models: &Path,
-    model: &'static GigaamModel,
+    model: &'static SttPackage,
     use_model: impl FnOnce(&mut Recognizer) -> Result<T, String>,
 ) -> Result<T, String> {
     let mut current = RECOGNIZER.lock().map_err(error)?;
@@ -250,7 +250,7 @@ fn with_recognizer<T>(
     use_model(current.as_mut().ok_or("GigaAM did not load")?)
 }
 
-pub fn verify(models: &Path, model: &'static GigaamModel) -> Result<(), String> {
+pub fn verify(models: &Path, model: &'static SttPackage) -> Result<(), String> {
     // Run both ONNX graphs, including the decoder. Merely opening the files cannot
     // detect unsupported operators or mismatched encoder/decoder packages.
     with_recognizer(models, model, |engine| {
@@ -260,7 +260,7 @@ pub fn verify(models: &Path, model: &'static GigaamModel) -> Result<(), String> 
 
 pub fn transcribe(
     models: &Path,
-    model: &'static GigaamModel,
+    model: &'static SttPackage,
     audio: &[f32],
     language: &str,
 ) -> Result<Vec<String>, String> {

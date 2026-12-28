@@ -8,7 +8,7 @@ use sentencepiece_rs::SentencePieceProcessor;
 use super::gigaam::{
     init_runtime, language_vector, load_session, MelFrontend, HOP, MEL_BINS, WINDOW,
 };
-use crate::gigaam_models::{GigaamModel, MULTILINGUAL_STREAMING_ID};
+use crate::stt_packages::{SttPackage, MULTILINGUAL_STREAMING_ID};
 
 // The published 640 ms export consumes 64 overlapping 10 ms mel frames.
 const MEL_FRAMES_PER_STEP: usize = 64;
@@ -17,7 +17,7 @@ const CONTEXT_FRAMES: i64 = (MEL_FRAMES_PER_STEP / 4) as i64;
 const MAX_SYMBOLS_PER_FRAME: usize = 10;
 
 pub(super) struct StreamEngine {
-    model: &'static GigaamModel,
+    model: &'static SttPackage,
     mel: MelFrontend,
     frontend: Session,
     encoder: Session,
@@ -82,7 +82,7 @@ fn run_cached(
 }
 
 impl StreamEngine {
-    fn load(models: &Path, model: &'static GigaamModel) -> Result<Self, String> {
+    fn load(models: &Path, model: &'static SttPackage) -> Result<Self, String> {
         init_runtime(models)?;
         let mel = MelFrontend::load(&model.path(models, "_mel.npz"))?;
         let frontend = load_session(&model.path(models, "_stream_frontend.onnx"))?;
@@ -273,7 +273,7 @@ impl StreamEngine {
 
 pub(super) fn with_engine<T>(
     models: &Path,
-    model: &'static GigaamModel,
+    model: &'static SttPackage,
     handle: impl FnOnce(&mut StreamEngine) -> Result<T, String>,
 ) -> Result<T, String> {
     let store = if model.id == MULTILINGUAL_STREAMING_ID {
@@ -292,7 +292,7 @@ pub(super) fn with_engine<T>(
     )
 }
 
-pub(super) fn verify(models: &Path, model: &'static GigaamModel) -> Result<(), String> {
+pub(super) fn verify(models: &Path, model: &'static SttPackage) -> Result<(), String> {
     if !model.files_available(models) {
         return Err("Файлы потоковой модели GigaAM отсутствуют.".into());
     }

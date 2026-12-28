@@ -80,9 +80,13 @@ export const libMessages = {
     ru: "Не удалось подготовить аудио для разметки говорящих. Попробуйте другой аудио- или видеофайл.",
     en: "Could not prepare audio for speaker labeling. Try a different audio or video file.",
   },
+  "tinyAsr.languageNotSupported": {
+    ru: "Для TinyASR выберите русский, английский, украинский или автоопределение языка.",
+    en: "For TinyASR, choose Russian, English, Ukrainian or automatic language detection.",
+  },
   "fileTranscription.errNeedTimestampModel": {
-    ru: "Для разделения по говорящим нужна локальная Whisper-модель с таймкодами.",
-    en: "Speaker separation requires a local Whisper model with timestamps.",
+    ru: "Для разделения по говорящим нужна локальная модель с таймкодами. Выберите TinyASR или Whisper.",
+    en: "Speaker separation requires a local model with timestamps. Select TinyASR or Whisper.",
   },
   "fileTranscription.errDownloadDiarizationComponents": {
     ru: "Для разделения по говорящим скачайте локальные компоненты в блоке транскрибации файла.",

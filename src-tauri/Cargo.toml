@@ -21,6 +21,10 @@ license = "AGPL-3.0-or-later"
 name = "talkis_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# Keep CPU recognition usable in local development builds.
+[profile.dev.package.tinyasr]
+opt-level = 3
+
 [build-dependencies]
 tauri-build = { version = "2.6.3", features = [] }
 
@@ -52,6 +56,8 @@ tauri-plugin-process = "2.3.1"
 tauri-plugin-shell = "2.3.2"
 transcribe-cpp = { version = "0.1.1", default-features = false }
 hound = "3.5.1"
+tinyasr = "=0.1.0"
+flate2 = "1"
 ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "load-dynamic", "api-23"] }
 rustfft = "6"
 sentencepiece-rs = "0.2.2"

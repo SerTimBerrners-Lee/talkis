@@ -35,6 +35,7 @@ import { isSummaryAvailable } from "../../../lib/summarize";
 import { SummaryModal } from "../../../components/SummaryModal";
 import { SpeakerNameInput } from "../../../components/SpeakerNameInput";
 import { useI18n, type TFunc } from "../../../lib/i18n";
+import { DIARIZATION_MODELS, resolveDiarizationModel } from "../../../lib/diarizationModels";
 import {
   canUseCloudSpeakerDiarization,
   fileNameFromPath,
@@ -61,70 +62,8 @@ const DIARIZATION_MODEL_ID = "sherpa-diarization-pyannote-titanet-int8";
 const LOCAL_WHISPER_MODEL_ID = "whisper-large-v3-turbo";
 const LOCAL_WHISPER_ENDPOINT = "http://127.0.0.1:8000";
 const RECOMMENDED_LOCAL_WHISPER_LABEL = "Whisper Large V3 Turbo";
-const DIARIZATION_WHISPER_OPTIONS = [
-  {
-    id: "whisper-large-v3-turbo",
-    model: "whisper-large-v3-turbo",
-    label: "Whisper Large V3 Turbo",
-  },
-  {
-    id: "whisper-large-v3",
-    model: "whisper-large-v3",
-    label: "Whisper Large V3",
-  },
-  {
-    id: "whisper-large-v2",
-    model: "whisper-large-v2",
-    label: "Whisper Large V2",
-  },
-  { id: "whisper-medium", model: "whisper-medium", label: "Whisper Medium" },
-  { id: "whisper-small", model: "whisper-small", label: "Whisper Small" },
-  { id: "whisper-base", model: "whisper-base", label: "Whisper Base" },
-  { id: "whisper-tiny", model: "whisper-tiny", label: "Whisper Tiny" },
-] as const;
-const STRONG_DIARIZATION_WHISPER_IDS = new Set([
-  "whisper-large-v3-turbo",
-  "whisper-large-v3",
-  "whisper-large-v2",
-  "whisper-medium",
-]);
-
-function isModelDownloaded(settings: AppSettings, modelId: string): boolean {
-  return settings.localModels?.[modelId]?.status === "downloaded";
-}
-
 function isLocalSttSettings(settings: AppSettings): boolean {
   return /127\.0\.0\.1|localhost/i.test(settings.whisperEndpoint || "");
-}
-
-function getDiarizationWhisperOption(
-  settings: AppSettings,
-): (typeof DIARIZATION_WHISPER_OPTIONS)[number] | null {
-  const currentModel = (settings.whisperModel || "").trim().toLowerCase();
-  const currentOption = DIARIZATION_WHISPER_OPTIONS.find(
-    (option) =>
-      option.model.toLowerCase() === currentModel &&
-      isModelDownloaded(settings, option.id),
-  );
-
-  if (currentOption && STRONG_DIARIZATION_WHISPER_IDS.has(currentOption.id)) {
-    return currentOption;
-  }
-
-  const strongestDownloadedOption = DIARIZATION_WHISPER_OPTIONS.find(
-    (option) =>
-      STRONG_DIARIZATION_WHISPER_IDS.has(option.id) &&
-      isModelDownloaded(settings, option.id),
-  );
-
-  return (
-    strongestDownloadedOption ||
-    currentOption ||
-    DIARIZATION_WHISPER_OPTIONS.find((option) =>
-      isModelDownloaded(settings, option.id),
-    ) ||
-    null
-  );
 }
 
 function statusLabel(
@@ -185,7 +124,7 @@ function requirementStatusColor(isReady: boolean): string {
 
 function isSpeakerSetupReady(settings: AppSettings): boolean {
   return (
-    getDiarizationWhisperOption(settings) !== null &&
+    resolveDiarizationModel(settings) !== null &&
     settings.localModels?.[DIARIZATION_MODEL_ID]?.status === "downloaded"
   );
 }
@@ -303,7 +242,7 @@ async function refreshSpeakerInstalledModels(
   const nextLocalModels = { ...(settings.localModels || {}) };
   let changed = false;
 
-  for (const option of DIARIZATION_WHISPER_OPTIONS) {
+  for (const option of DIARIZATION_MODELS) {
     const current = nextLocalModels[option.id];
     if (installedModels.has(option.model)) {
       nextLocalModels[option.id] = {
@@ -399,7 +338,7 @@ export function FileTranscriptionTab({
   const progressPercent = getFileTranscriptionPercent(status, progress);
 
   const syncSpeakerSetupState = (settings: AppSettings): void => {
-    const localWhisperOption = getDiarizationWhisperOption(settings);
+    const localWhisperOption = resolveDiarizationModel(settings);
     setDiarizationInstalled(
       settings.localModels?.[DIARIZATION_MODEL_ID]?.status === "downloaded",
     );
@@ -878,7 +817,7 @@ export function FileTranscriptionTab({
       const now = new Date().toISOString();
       const nextLocalModels = { ...(settings.localModels || {}) };
 
-      if (!getDiarizationWhisperOption(settings)) {
+      if (!resolveDiarizationModel(settings)) {
         setSpeakerSetupMessage(
           t("fileTab.setup.downloading", {
             name: RECOMMENDED_LOCAL_WHISPER_LABEL,

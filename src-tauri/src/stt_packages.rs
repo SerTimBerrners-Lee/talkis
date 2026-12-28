@@ -4,6 +4,11 @@ pub const V4_ID: &str = "ai-sage/GigaAM-v4";
 pub const V4_STREAMING_ID: &str = "ai-sage/GigaAM-v4-streaming";
 pub const MULTILINGUAL_ID: &str = "ai-sage/GigaAM-Multilingual-v2";
 pub const MULTILINGUAL_STREAMING_ID: &str = "ai-sage/GigaAM-Multilingual-v2-streaming";
+pub const TINYASR_ID: &str = "TelegramMessenger/TinyASR-en-ru-uk";
+
+pub const TINYASR_ASR: &str = "en-ru-uk.tzf.gz";
+pub const TINYASR_VAD: &str = "silero_vad.onnx.gz";
+pub const TINYASR_PAR: &str = "tinypar.tpar.gz";
 
 pub struct Asset {
     pub suffix: &'static str,
@@ -11,7 +16,7 @@ pub struct Asset {
     pub sha256: &'static str,
 }
 
-pub struct GigaamModel {
+pub struct SttPackage {
     pub id: &'static str,
     pub prefix: &'static str,
     pub source: &'static str,
@@ -43,8 +48,8 @@ const MULTILINGUAL_TOKENIZER: Asset = Asset {
     sha256: "3b049685e51a893350452f31613b47f4bd7640857f53facdf32266de82df3c0a",
 };
 
-pub const MODELS: &[GigaamModel] = &[
-    GigaamModel {
+pub const MODELS: &[SttPackage] = &[
+    SttPackage {
         id: V4_ID,
         prefix: "v4_rnnt",
         source: V4_SOURCE,
@@ -68,7 +73,7 @@ pub const MODELS: &[GigaamModel] = &[
             MEL,
         ],
     },
-    GigaamModel {
+    SttPackage {
         id: V4_STREAMING_ID,
         prefix: "v4_rnnt_640ms",
         source: "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/868283a297ad4a85b73ad06a080950d0e0aec07e/rnnt-streaming-640ms/",
@@ -102,7 +107,7 @@ pub const MODELS: &[GigaamModel] = &[
             MEL,
         ],
     },
-    GigaamModel {
+    SttPackage {
         id: MULTILINGUAL_ID,
         prefix: "multilingual_v2_rnnt",
         source: MULTILINGUAL_SOURCE,
@@ -122,7 +127,7 @@ pub const MODELS: &[GigaamModel] = &[
             MEL,
         ],
     },
-    GigaamModel {
+    SttPackage {
         id: MULTILINGUAL_STREAMING_ID,
         prefix: "multilingual_v2_rnnt_streaming",
         source: MULTILINGUAL_SOURCE,
@@ -162,9 +167,32 @@ pub const MODELS: &[GigaamModel] = &[
             MEL,
         ],
     },
+    SttPackage {
+        id: TINYASR_ID,
+        prefix: "tinyasr-en-ru-uk",
+        source: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models/",
+        archive: None,
+        assets: &[
+            Asset {
+                suffix: TINYASR_ASR,
+                bytes: 33_400_935,
+                sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
+            },
+            Asset {
+                suffix: TINYASR_VAD,
+                bytes: 1_936_861,
+                sha256: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+            },
+            Asset {
+                suffix: TINYASR_PAR,
+                bytes: 714_826,
+                sha256: "cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50",
+            },
+        ],
+    },
 ];
 
-pub fn find(id: &str) -> Option<&'static GigaamModel> {
+pub fn find(id: &str) -> Option<&'static SttPackage> {
     MODELS
         .iter()
         .find(|model| model.id.eq_ignore_ascii_case(id.trim()))
@@ -184,9 +212,24 @@ pub fn runtime_directory(models: &Path) -> PathBuf {
     models.join("onnxruntime-1.23.2")
 }
 
-impl GigaamModel {
+impl SttPackage {
+    pub fn needs_onnx_runtime(&self) -> bool {
+        self.id != TINYASR_ID
+    }
+
     pub fn supports_streaming(&self) -> bool {
-        matches!(self.id, V4_STREAMING_ID | MULTILINGUAL_STREAMING_ID)
+        matches!(
+            self.id,
+            V4_STREAMING_ID | MULTILINGUAL_STREAMING_ID | TINYASR_ID
+        )
+    }
+
+    fn file_name(&self, suffix: &str) -> String {
+        if self.id == TINYASR_ID {
+            suffix.to_string()
+        } else {
+            format!("{}{suffix}", self.prefix)
+        }
     }
 
     pub fn asset_url(&self, asset: &Asset) -> String {
@@ -196,13 +239,11 @@ impl GigaamModel {
         if self.id == V4_STREAMING_ID && asset.suffix == MEL.suffix {
             return format!("{V4_SOURCE}v4_rnnt{}", MEL.suffix);
         }
-        format!("{}{}{}", self.source, self.prefix, asset.suffix)
+        format!("{}{}", self.source, self.file_name(asset.suffix))
     }
 
     pub fn path(&self, models: &Path, suffix: &str) -> PathBuf {
-        models
-            .join(self.prefix)
-            .join(format!("{}{suffix}", self.prefix))
+        models.join(self.prefix).join(self.file_name(suffix))
     }
 
     pub fn ready_marker(&self, models: &Path) -> PathBuf {
@@ -210,9 +251,10 @@ impl GigaamModel {
     }
 
     pub fn files_available(&self, models: &Path) -> bool {
-        runtime_directory(models)
-            .join(runtime_library_name())
-            .is_file()
+        (!self.needs_onnx_runtime()
+            || runtime_directory(models)
+                .join(runtime_library_name())
+                .is_file())
             && self.assets.iter().all(|asset| {
                 self.path(models, asset.suffix)
                     .metadata()
@@ -231,6 +273,36 @@ impl GigaamModel {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn tinyasr_uses_three_pinned_files_and_no_external_runtime() {
+        let package = find(TINYASR_ID).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        assert!(package.supports_streaming());
+        assert!(!package.needs_onnx_runtime());
+        assert_eq!(
+            package.assets.iter().map(|a| a.bytes).sum::<u64>(),
+            36_052_622
+        );
+        fs::create_dir(dir.join(package.prefix)).unwrap();
+        for asset in package.assets {
+            let path = package.path(dir, asset.suffix);
+            assert!(package
+                .asset_url(asset)
+                .ends_with(&format!("/models/{}", asset.suffix)));
+            assert_eq!(path.file_name().unwrap(), asset.suffix);
+            fs::File::create(path)
+                .unwrap()
+                .set_len(asset.bytes)
+                .unwrap();
+        }
+        assert!(!package.installed(dir));
+        fs::write(package.ready_marker(dir), TINYASR_ID).unwrap();
+        assert!(package.installed(dir));
+        fs::write(package.path(dir, TINYASR_VAD), b"truncated").unwrap();
+        assert!(!package.installed(dir));
+    }
 
     #[test]
     fn downloaded_files_only_become_selectable_after_the_exact_model_is_verified() {
@@ -258,7 +330,7 @@ mod tests {
                 sha256: "",
             },
         ];
-        let model = GigaamModel {
+        let model = SttPackage {
             id: V4_ID,
             prefix: "v4_rnnt",
             source: "",

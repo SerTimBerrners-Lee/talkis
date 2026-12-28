@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 
+import type { TFunc, UiLanguage } from "../lib/i18n";
 import {
   IconBroadcast,
   IconCheck,
@@ -9,6 +10,25 @@ import {
   IconTargetArrow,
 } from "../lib/icons";
 import { ModelCardDisclosureButton } from "./ModelCardDisclosureButton";
+
+const plurals = {
+  ru: new Intl.PluralRules("ru"),
+  en: new Intl.PluralRules("en"),
+};
+
+export function modelLanguageLabel(value: string, lang: UiLanguage, t: TFunc): string {
+  if (value === "English") return t("models.languageValue.english");
+  if (value.includes("->") || value.includes("→")) return value;
+
+  switch (plurals[lang].select(Number(value))) {
+    case "one":
+      return t("models.languageValue.one", { value });
+    case "few":
+      return t("models.languageValue.few", { value });
+    default:
+      return t("models.languageValue.count", { value });
+  }
+}
 
 export interface LocalSttModelCardStats {
   storageLabel: string;

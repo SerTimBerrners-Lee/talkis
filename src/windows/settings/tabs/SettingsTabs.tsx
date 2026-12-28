@@ -84,8 +84,9 @@ import {
   GIGAAM_V4,
   resolveInstalledLocalSttModel,
 } from "../../../config/gigaamV4";
+import { TINY_ASR } from "../../../config/tinyAsr";
 import { Dropdown } from "../../../components/Dropdown";
-import { LocalSttModelCard } from "../../../components/LocalSttModelCard";
+import { LocalSttModelCard, modelLanguageLabel } from "../../../components/LocalSttModelCard";
 import { ModelCardDisclosureButton } from "../../../components/ModelCardDisclosureButton";
 import { RealtimeTranslationModels } from "./RealtimeTranslationModels";
 import {
@@ -411,6 +412,18 @@ const LOCAL_MODEL_OPTIONS: LocalModelOption[] = [
     runtimeReady: true,
     downloadBytes: 716_000_000,
     supportsStreaming: true,
+  },
+  {
+    ...TINY_ASR,
+    description: "Распознавание русской, английской и украинской речи.",
+    runtime: "Talkis Local / TinyASR",
+    runtimeKind: "whisper",
+    size: "36 MB",
+    speed: "очень быстро",
+    accuracy: "высокая",
+    languageLabel: "3",
+    accent: "#229ED9",
+    runtimeReady: true,
   },
   {
     id: GIGAAM_V4.id,
@@ -791,6 +804,7 @@ const LOCAL_MODEL_DESCRIPTION_KEYS: Record<string, MsgKey> = {
   "qwen3-asr-06b": "models.local.qwen3-asr-06b.description",
   "gigaam-v3-e2e-rnnt": "models.local.gigaam-v3-e2e-rnnt.description",
   [GIGAAM_V4.id]: GIGAAM_V4.descriptionKey,
+  [TINY_ASR.id]: TINY_ASR.descriptionKey,
   "gigaam-multilingual-v2": "models.local.gigaam-multilingual-v2.description",
   "gigaam-multilingual-v2-streaming":
     "models.local.gigaam-multilingual-v2-streaming.description",
@@ -2071,7 +2085,7 @@ function TextModelCard({
 }
 
 export function SettingsTabs({ type }: SettingsTabsProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [promptPreview, setPromptPreview] = useState<PromptPreview | null>(
     null,
@@ -3583,11 +3597,7 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
       }
     };
 
-    const translateLanguageValue = (value: string) => {
-      if (value === "English") return t("models.languageValue.english");
-      if (value.includes("->") || value.includes("→")) return value;
-      return t("models.languageValue.count", { value });
-    };
+    const translateLanguageValue = (value: string): string => modelLanguageLabel(value, lang, t);
 
     const renderLocalModelStats = (
       model: Pick<

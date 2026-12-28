@@ -42,7 +42,7 @@ Enable **Start minimized** in Settings to keep the main Talkis window hidden on 
 - Record calls with separate microphone and system-audio tracks on macOS, Windows, and Linux.
 - Keep local history for voice recordings, file transcriptions, calls, and live translations.
 - Chat with the configured text model to search and analyze Talkis records, summarize calls, find tasks, and translate text.
-- Run Whisper, GigaAM, Qwen ASR, and NVIDIA Parakeet through the managed local speech runtime. Generate summaries with a separate local text model.
+- Run Telegram TinyASR, Whisper, GigaAM, Qwen ASR, and NVIDIA Parakeet through the managed local speech runtime. Generate summaries with a separate local text model.
 - Build native bundles for macOS, Windows, and Linux.
 
 ## Latest Changes
@@ -304,6 +304,7 @@ Install and run Talkis-managed local models from Settings. Local mode can keep b
 
 Managed local runtimes:
 
+- For Russian, English and Ukrainian, download **Telegram TinyASR** (36 MB) under **Settings → Models → Local**. Recognition runs offline after installation. Select a language or use automatic detection within this pack. Enable **Realtime transcription** for live dictation.
 - Whisper, legacy GigaAM v3, NVIDIA Parakeet, and Qwen ASR in GGUF format through `transcribe.cpp`, with the managed endpoint at `http://127.0.0.1:8000` by default.
 - GigaAM v4 and Multilingual-v2 run on the CPU through ONNX Runtime on Windows x64, Linux x64, and Apple Silicon with macOS 13 or later. The first model installation also downloads ONNX Runtime. Recognition works offline after installation.
 - Text LLM summaries through the bundled OpenAI-compatible `talkis-llm` runtime backed by GGUF models such as Qwen2.5 Instruct
@@ -356,7 +357,7 @@ The Files tab supports audio and video transcription up to 8 GB. Files are proce
 
 Talkis uses the bundled ffmpeg sidecar for video, unsupported audio formats, chunking, and diarization preparation. Ready `16 kHz` mono PCM WAV files can skip conversion for local STT.
 
-Speaker diarization is available through Talkis Cloud or through local Whisper plus the local diarization runtime, depending on the selected access mode.
+Speaker diarization is available through Talkis Cloud or through Whisper or TinyASR with the local diarization runtime.
 
 ## Call Recording
 

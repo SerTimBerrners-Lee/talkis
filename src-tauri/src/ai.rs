@@ -1074,7 +1074,7 @@ async fn transcribe_audio_bytes_internal(
     if require_segments && segments.is_empty() {
         if whisper_body.segments.is_empty() {
             return Err(
-                "Для разделения по говорящим нужна локальная Whisper-модель с таймкодами."
+                "Для разделения по говорящим нужна локальная модель с таймкодами. Выберите TinyASR или Whisper."
                     .to_string(),
             );
         }
@@ -1281,13 +1281,13 @@ fn ensure_diarized_file_preconditions(req: &FilePathTranscriptionRequest) -> Res
     let kind = local_runtime_kind_from_endpoint(req.whisper_endpoint.as_deref());
     if !req.use_own_key && kind.is_none() {
         return Err(
-            "Для разделения по говорящим нужна локальная Whisper-модель с таймкодами.".to_string(),
+            "Для разделения по говорящим нужна локальная модель с таймкодами. Выберите TinyASR или Whisper.".to_string(),
         );
     }
 
     if kind != Some(local_stt::LocalRuntimeKind::Whisper) {
         return Err(
-            "Для разделения по говорящим нужна локальная Whisper-модель с таймкодами.".to_string(),
+            "Для разделения по говорящим нужна локальная модель с таймкодами. Выберите TinyASR или Whisper.".to_string(),
         );
     }
 
@@ -1298,7 +1298,7 @@ fn ensure_diarized_file_preconditions(req: &FilePathTranscriptionRequest) -> Res
         .contains("transcribe")
     {
         return Err(
-            "Для разделения по говорящим нужна локальная Whisper-модель с таймкодами.".to_string(),
+            "Для разделения по говорящим нужна локальная модель с таймкодами. Выберите TinyASR или Whisper.".to_string(),
         );
     }
 
@@ -2417,10 +2417,10 @@ pub async fn warm_up_local_stt_runtime(
     if let Some(model) = req
         .preload_model
         .as_deref()
-        .and_then(crate::gigaam_models::find)
+        .and_then(crate::stt_packages::find)
         .filter(|model| model.supports_streaming() && models.iter().any(|id| id == model.id))
     {
-        local_stt::verify_gigaam_model(&runtime_base_url, model).await?;
+        local_stt::verify_stt_package(&runtime_base_url, model).await?;
     }
 
     Ok(ListSttModelsResult {
@@ -2465,8 +2465,8 @@ pub async fn install_stt_model(
 
     let client = http_client();
     if local_stt::is_managed_whisper_runtime_url(&models_url) {
-        if let Some(model) = crate::gigaam_models::find(requested_model) {
-            let base = local_stt::install_gigaam_model(
+        if let Some(model) = crate::stt_packages::find(requested_model) {
+            let base = local_stt::install_stt_package(
                 &app,
                 &models_url,
                 req.local_models_dir.as_deref(),

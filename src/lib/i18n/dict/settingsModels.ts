@@ -382,6 +382,10 @@ export const settingsModels = {
     ru: "Русская ASR-модель с пунктуацией и нормализацией текста для качественной локальной диктовки.",
     en: "A Russian ASR model with punctuation and text normalization for high-quality local dictation.",
   },
+  "models.local.tinyasr-en-ru-uk.description": {
+    ru: "Русский, английский и украинский. Показывает текст во время диктовки.",
+    en: "Russian, English and Ukrainian with live text as you speak.",
+  },
   "models.local.gigaam-v4-rnnt.description": {
     ru: "Локальная диктовка на русском и английском. Обновите модель, чтобы видеть текст во время речи.",
     en: "Local dictation in Russian and English. Update the model to see text as you speak.",
@@ -472,6 +476,8 @@ export const settingsModels = {
   "models.accuracyValue.lowPlus": { ru: "низкая+", en: "low+" },
   "models.accuracyValue.utility": { ru: "служебная", en: "utility" },
   "models.languageValue.english": { ru: "Английский", en: "English" },
+  "models.languageValue.one": { ru: "{value} язык", en: "{value} language" },
+  "models.languageValue.few": { ru: "{value} языка", en: "{value} languages" },
   "models.languageValue.count": {
     ru: "{value} языков",
     en: "{value} languages",

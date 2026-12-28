@@ -7,8 +7,12 @@ import {
   normalizeOnboardingTestPhrase,
   resolveOnboardingModelId,
 } from "./onboarding";
-import { ONBOARDING_STT_MODELS } from "../config/onboardingSttModels";
+import {
+  ONBOARDING_STT_MODELS,
+  SETUP_STT_CHOICES,
+} from "../config/onboardingSttModels";
 import { GIGAAM_V4, resolveInstalledLocalSttModel } from "../config/gigaamV4";
+import { TINY_ASR } from "../config/tinyAsr";
 
 describe("onboarding local STT helpers", () => {
   it("normalizes casing, spacing and е/ё without removing punctuation", () => {
@@ -83,6 +87,23 @@ describe("onboarding local STT helpers", () => {
         new Set([GIGAAM_V4.legacyModel, GIGAAM_V4.model]),
       ),
     ).toBe(GIGAAM_V4.model);
+  });
+
+  it("selects the installed TinyASR package and keeps it when reopening setup", () => {
+    const model = SETUP_STT_CHOICES.find((entry) => entry.id === TINY_ASR.id)!;
+    const patch = buildOnboardingLocalSttPatch({
+      settings: { localModels: {} },
+      model,
+    });
+
+    expect(patch.whisperModel).toBe(TINY_ASR.model);
+    expect(patch.localModels?.[TINY_ASR.id]?.status).toBe("downloaded");
+    expect(
+      resolveOnboardingModelId(["whisper-small", TINY_ASR.model], {
+        whisperEndpoint: "http://127.0.0.1:8000",
+        whisperModel: TINY_ASR.model,
+      }),
+    ).toBe(TINY_ASR.id);
   });
 
   it("offers NVIDIA Nemotron first when no local model is installed", () => {
