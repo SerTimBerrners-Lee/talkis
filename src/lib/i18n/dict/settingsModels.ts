@@ -90,8 +90,10 @@ export const settingsModels = {
   },
   "models.textModel.testButton": { ru: "Тестировать", en: "Test" },
 
-  "models.modeCommit.label": { ru: "Режим: {mode}", en: "Mode: {mode}" },
-  "models.modeCommit.select": { ru: "Выбрать", en: "Select" },
+  "models.modeCommit.selectMode": {
+    ru: "Выбрать режим «{mode}»",
+    en: "Select {mode} mode",
+  },
   "models.modeCommit.active": { ru: "Используется", en: "In use" },
 
   // ── Recognition mode section ──
@@ -206,10 +208,6 @@ export const settingsModels = {
   "models.connection.noApiKey": {
     ru: "API-ключ не указан",
     en: "No API key entered",
-  },
-  "models.connection.usedForRecognition": {
-    ru: "Используется для распознавания",
-    en: "Used for recognition",
   },
   "models.connection.working": {
     ru: "Соединение работает",

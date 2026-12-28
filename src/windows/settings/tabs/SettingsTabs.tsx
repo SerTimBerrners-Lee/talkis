@@ -16,7 +16,6 @@ import {
   IconBriefcase,
   IconBroadcast,
   IconCheck,
-  IconCloud,
   IconCode,
   IconCrown,
   IconDownload,
@@ -29,7 +28,6 @@ import {
   IconMicrophone,
   IconPencil,
   IconPlus,
-  IconServer,
   IconTargetArrow,
   IconTrash,
   IconTypography,
@@ -41,6 +39,7 @@ import {
 import {
   AppSettings,
   getSettings,
+  isLocalSttEndpoint,
   LocalModelSettings,
   saveSettings,
   listPromptsByKind,
@@ -88,6 +87,7 @@ import { TINY_ASR } from "../../../config/tinyAsr";
 import { Dropdown } from "../../../components/Dropdown";
 import { LocalSttModelCard, modelLanguageLabel } from "../../../components/LocalSttModelCard";
 import { ModelCardDisclosureButton } from "../../../components/ModelCardDisclosureButton";
+import { RecognitionModeSelector, type ModelMode } from "./RecognitionModeSelector";
 import { RealtimeTranslationModels } from "./RealtimeTranslationModels";
 import {
   hasVerifiedRealtimeCapability,
@@ -128,10 +128,6 @@ const LOCAL_STT_PRESET_ENDPOINT = LOCAL_RUNTIME_ENDPOINTS.whisper;
 const LOCAL_STT_PRESET_MODEL = DEFAULT_LOCAL_STT_MODEL;
 const LOCAL_STT_MODEL_DOWNLOAD_PROGRESS_EVENT =
   "local-stt-model-download-progress";
-
-function isLocalSttEndpoint(endpoint?: string | null): boolean {
-  return /127\.0\.0\.1|localhost/i.test(endpoint || "");
-}
 
 interface SettingsTabsProps {
   type: "model" | "style";
@@ -199,7 +195,6 @@ type ApiAdapterId =
   | "xai";
 
 type AdapterTestStatus = "idle" | "testing" | "success" | "error" | "info";
-type ModelMode = "cloud" | "api" | "local";
 
 interface ApiAdapterOption {
   id: ApiAdapterId;
@@ -2495,21 +2490,8 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
   }, [refreshLocalInstalledModels]);
 
   useEffect(() => {
-    if (!settings) return;
-
-    if (type !== "model") {
-      setModelModeView(null);
-      return;
-    }
-
-    const currentMode: ModelMode = !settings.useOwnKey
-      ? "cloud"
-      : isLocalSttEndpoint(settings.whisperEndpoint)
-        ? "local"
-        : "api";
-
-    setModelModeView((current) => current ?? currentMode);
-  }, [settings?.useOwnKey, settings?.whisperEndpoint, type]);
+    if (type !== "model") setModelModeView(null);
+  }, [type]);
 
   useEffect(() => {
     const unlistenPromise = listen<LocalModelDownloadProgressEvent>(
@@ -2611,17 +2593,15 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
 
   if (type === "model") {
     const hasActiveSubscription = cloudProfile?.subscription.active === true;
-    const isCloudMode = !settings.useOwnKey;
-    const isLocalSttMode =
-      settings.useOwnKey && isLocalSttEndpoint(settings.whisperEndpoint);
-    const isCloudSelected = isCloudMode && hasActiveSubscription;
     const desktopPlatform = detectDesktopPlatform();
-    const activeModelMode: ModelMode = isCloudSelected
+    const configuredMode: ModelMode = !settings.useOwnKey
       ? "cloud"
-      : isLocalSttMode
+      : isLocalSttEndpoint(settings.whisperEndpoint)
         ? "local"
         : "api";
-    const visibleModelMode = modelModeView ?? activeModelMode;
+    const activeModelMode =
+      configuredMode === "cloud" && !hasActiveSubscription ? null : configuredMode;
+    const visibleModelMode = modelModeView ?? configuredMode;
     const isApiMode = visibleModelMode === "api";
     const isLocalMode = visibleModelMode === "local";
     const isCloudView = visibleModelMode === "cloud";
@@ -2643,27 +2623,6 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
       LOCAL_STT_PRESET_MODEL;
     const localInstalledModelSet = new Set(localInstalledModels);
     const localModelsDir = (settings.localModelsDir || "").trim();
-    const modeOptions: Array<{
-      id: ModelMode;
-      label: string;
-      Icon: Icon;
-    }> = [
-      {
-        id: "cloud",
-        label: t("models.mode.cloud"),
-        Icon: IconCloud,
-      },
-      {
-        id: "api",
-        label: "API",
-        Icon: IconCode,
-      },
-      {
-        id: "local",
-        label: t("models.mode.local"),
-        Icon: IconServer,
-      },
-    ];
 
     const resetTestState = () => {
       setTestStatus("idle");
@@ -3163,7 +3122,7 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
       resetInstallState();
     };
 
-    const handleModeChange = (mode: (typeof modeOptions)[number]["id"]) => {
+    const handleModeChange = (mode: ModelMode): void => {
       if (mode === visibleModelMode) {
         return;
       }
@@ -3173,7 +3132,7 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
       resetInstallState();
     };
 
-    const handleSelectCloudMode = () => {
+    const handleSelectCloudMode = (): void => {
       if (!hasActiveSubscription) {
         return;
       }
@@ -3187,7 +3146,7 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
     // Explicit "use this mode" commit for the API / Local segments. The recognition
     // and text model share the same backend flag, so committing the mode here is the
     // single source of truth; the specific adapter / model is still picked below.
-    const handleSelectApiMode = () => {
+    const handleSelectApiMode = (): void => {
       const adapter =
         API_ADAPTERS.find((candidate) => candidate.id === selectedApiAdapterId) ||
         API_ADAPTERS[0];
@@ -3236,65 +3195,6 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
       setModelModeView("local");
       resetTestState();
       resetInstallState();
-    };
-
-    const renderModeCommitRow = (mode: "api" | "local") => {
-      const isActive = activeModelMode === mode;
-      const modeLabel = mode === "api" ? "API" : t("models.mode.local");
-      return (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            padding: "10px 12px",
-            borderRadius: 10,
-            background: "var(--control-muted)",
-            border: "1px solid var(--border-subtle)",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              fontSize: 12.5,
-              fontWeight: 650,
-              color: isActive ? "var(--success-bright)" : "var(--text-mid)",
-            }}
-          >
-            {isActive && <IconCheck size={15} stroke={2.5} />}
-            <span>
-              {isActive
-                ? t("models.modeCommit.active")
-                : t("models.modeCommit.label", { mode: modeLabel })}
-            </span>
-          </div>
-          {!isActive && (
-            <button
-              type="button"
-              onClick={
-                mode === "api" ? handleSelectApiMode : handleSelectLocalMode
-              }
-              style={{
-                padding: "8px 14px",
-                borderRadius: 8,
-                border: "none",
-                background: "var(--accent)",
-                color: "var(--accent-contrast)",
-                fontSize: 12,
-                fontWeight: 700,
-                fontFamily: "var(--font-main)",
-                cursor: "pointer",
-                flexShrink: 0,
-              }}
-            >
-              {t("models.modeCommit.select")}
-            </button>
-          )}
-        </div>
-      );
     };
 
     const updateLocalModelCache = (
@@ -4080,48 +3980,16 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
               {t("models.modeSection.desc")}
             </div>
 
-            <div
-              style={{
-                display: "flex",
-                background: "var(--control-track)",
-                borderRadius: 10,
-                padding: 3,
-                gap: 2,
+            <RecognitionModeSelector
+              active={activeModelMode}
+              visible={visibleModelMode}
+              onView={handleModeChange}
+              onSelect={{
+                cloud: hasActiveSubscription ? handleSelectCloudMode : undefined,
+                api: handleSelectApiMode,
+                local: handleSelectLocalMode,
               }}
-            >
-              {modeOptions.map(({ id, label, Icon }) => {
-                const active = visibleModelMode === id;
-
-                return (
-                  <button
-                    key={id}
-                    onClick={() => handleModeChange(id)}
-                    style={{
-                      flex: 1,
-                      padding: "10px 0",
-                      borderRadius: 8,
-                      border: "none",
-                      fontSize: 13,
-                      fontWeight: active ? 700 : 500,
-                      fontFamily: "var(--font-main)",
-                      background: active
-                        ? "var(--dropdown-active)"
-                        : "transparent",
-                      color: active ? "var(--text-hi)" : "var(--text-mid)",
-                      cursor: "pointer",
-                      transition: "all 0.18s ease",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 7,
-                    }}
-                  >
-                    <Icon size={15} stroke={active ? 2.2 : 1.7} />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            />
           </div>
 
           {isCloudView && (
@@ -4161,78 +4029,6 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                       {t("models.cloud.descActive")}
                     </div>
                   </div>
-
-                  {(isCloudSelected || hasActiveSubscription) && (
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 10,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 8,
-                          color: isCloudSelected
-                            ? "var(--success-bright)"
-                            : "var(--text-hi)",
-                          fontSize: 12,
-                          fontWeight: 600,
-                        }}
-                      >
-                        <IconCheck size={15} stroke={2.5} />
-                        {isCloudSelected
-                          ? t("models.connection.usedForRecognition")
-                          : t("models.cloud.proReady")}
-                      </div>
-
-                      {isCloudSelected ? (
-                        <div
-                          style={{
-                            padding: "9px 12px",
-                            borderRadius: 10,
-                            border: "1px solid var(--success-border)",
-                            background: "var(--success-soft)",
-                            color: "var(--success-bright)",
-                            fontSize: 12,
-                            fontWeight: 700,
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                          }}
-                        >
-                          <IconCheck size={14} stroke={2.5} />
-                          {t("models.common.selected")}
-                        </div>
-                      ) : hasActiveSubscription ? (
-                        <button
-                          type="button"
-                          onClick={handleSelectCloudMode}
-                          style={{
-                            padding: "9px 12px",
-                            borderRadius: 10,
-                            border: "1px solid var(--border-dashed)",
-                            background: "var(--control-muted)",
-                            color: "var(--text-hi)",
-                            fontSize: 12,
-                            fontWeight: 700,
-                            fontFamily: "var(--font-main)",
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                          }}
-                        >
-                          <IconCheck size={14} stroke={2.5} />
-                          {t("models.common.select")}
-                        </button>
-                      ) : null}
-                    </div>
-                  )}
                 </div>
               )}
             </>
@@ -4312,8 +4108,6 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                   );
                 })}
               </div>
-
-              {renderModeCommitRow("api")}
 
               {apiModelKind === "transcription" && (
                 <>
@@ -4919,8 +4713,6 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                   );
                 })}
               </div>
-
-              {renderModeCommitRow("local")}
 
               {localModelKind === "transcription" && (
                 <>
