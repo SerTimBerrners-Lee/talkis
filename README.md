@@ -47,6 +47,14 @@ Enable **Start minimized** in Settings to keep the main Talkis window hidden on 
 
 ## Latest Changes
 
+### v0.4.16
+
+- Telegram TinyASR transcribes Russian, English and Ukrainian on your computer. The 36 MB pack supports dictation, calls and files.
+- First-time setup offers TinyASR and two streaming NVIDIA Nemotron Q4 models. Moonshine Streaming Medium is available for English speech.
+- QVikhr 3, Qwen3.5, LFM2.5 and Qwen3 4B Instruct 2507 join the text catalog. Hy-MT3 and a compact Russian-to-English OPUS-MT model translate selected text. Previously downloaded models and selections remain available.
+- The active indicator now sits on the selected recognition mode. Choose a text model separately for summaries.
+- Chat sends individual turns to the local model and hides leading reasoning blocks in replies.
+
 ### v0.4.15
 
 - On Windows, Talkis can restore the widget after a long idle period if Windows repeatedly confirms that the interface is waiting for its own WebView2 browser.
@@ -305,9 +313,10 @@ Install and run Talkis-managed local models from Settings. Local mode can keep b
 Managed local runtimes:
 
 - For Russian, English and Ukrainian, download **Telegram TinyASR** (36 MB) under **Settings → Models → Local**. Recognition runs offline after installation. Select a language or use automatic detection within this pack. Enable **Realtime transcription** for live dictation.
-- Whisper, legacy GigaAM v3, NVIDIA Parakeet, and Qwen ASR in GGUF format through `transcribe.cpp`, with the managed endpoint at `http://127.0.0.1:8000` by default.
+- Whisper, NVIDIA Nemotron, Moonshine and Qwen3-ASR in GGUF format through `transcribe.cpp`, with the managed endpoint at `http://127.0.0.1:8000` by default.
 - GigaAM v4 and Multilingual-v2 run on the CPU through ONNX Runtime on Windows x64, Linux x64, and Apple Silicon with macOS 13 or later. The first model installation also downloads ONNX Runtime. Recognition works offline after installation.
-- Text LLM summaries through the bundled OpenAI-compatible `talkis-llm` runtime backed by GGUF models such as Qwen2.5 Instruct
+- For local summaries, select a text model such as QVikhr 3 1.7B. Choose Hy-MT3 or OPUS-MT independently to translate selected text.
+- Fresh installations show the updated catalog. Previously downloaded or selected versions, including Nemotron Q8 and Qwen2.5, remain available in Settings.
 - Speaker diarization, default endpoint `http://127.0.0.1:8003`
 
 If a default port is busy, Talkis starts the managed runtime on a fallback port and saves the actual endpoint in settings.
@@ -431,6 +440,8 @@ cargo check --manifest-path src-tauri/Cargo.toml
 bun run check:release
 bun run tauri build
 bun run build:release:macos
+bun run build:release:windows
+bun run build:release:linux
 bun run logs
 ```
 
@@ -438,7 +449,7 @@ On Ubuntu/Debian, install native Tauri and sidecar build dependencies first:
 
 ```bash
 sudo apt update
-sudo apt install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev libasound2-dev librsvg2-dev patchelf clang libclang-dev cmake
+sudo apt install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev libasound2-dev libpipewire-0.3-dev librsvg2-dev patchelf clang libclang-dev cmake
 ```
 
 ## Project Structure

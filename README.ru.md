@@ -47,6 +47,14 @@ Talkis сделан для повседневной работы: IDE, чаты,
 
 ## Последние изменения
 
+### v0.4.16
+
+- Telegram TinyASR распознаёт русскую, английскую и украинскую речь на компьютере. Пакет занимает около 36 МБ и работает с диктовкой, звонками и файлами.
+- При первом запуске можно выбрать TinyASR или одну из двух потоковых моделей NVIDIA Nemotron в формате Q4. Для английской речи добавлена Moonshine Streaming Medium.
+- Для саммари доступны QVikhr 3, Qwen3.5, LFM2.5 и Qwen3 4B Instruct 2507. Для перевода выделенного текста добавлены Hy-MT3 и компактный OPUS-MT с русского на английский. Скачанные модели и сделанный ранее выбор сохраняются.
+- Отметка «Используется» показывает активный режим распознавания. Текстовую модель для саммари можно выбрать отдельно.
+- Чат передаёт реплики локальной модели по отдельности и скрывает служебные блоки в ответах.
+
 ### v0.4.15
 
 - После долгого простоя Talkis может сам восстановить виджет, если Windows несколько раз подтвердит, что интерфейс завис в ожидании ответа от своего процесса WebView2.
@@ -271,9 +279,10 @@ Talkis сделан для повседневной работы: IDE, чаты,
 Управляемые локальные рантаймы:
 
 - Для диктовки на русском, английском и украинском откройте **Настройки → Модели → Локально** и скачайте **Telegram TinyASR** (36 МБ). После установки распознавание работает без интернета. Укажите язык или выберите автоопределение в пределах этих трёх языков. Включите «Транскрибацию в реальном времени», чтобы видеть текст во время речи.
-- Whisper, прежняя GigaAM v3, NVIDIA Parakeet и Qwen ASR в формате GGUF работают через `transcribe.cpp`. Адрес локального движка по умолчанию `http://127.0.0.1:8000`.
+- Whisper, NVIDIA Nemotron, Moonshine и Qwen3-ASR в формате GGUF работают через `transcribe.cpp`. Адрес локального движка по умолчанию `http://127.0.0.1:8000`.
 - GigaAM v4 и Multilingual-v2 работают на процессоре через ONNX Runtime на Windows x64, Linux x64 и Apple Silicon с macOS 13 и новее. При первой установке одной из моделей Talkis также скачает ONNX Runtime. После установки распознавание работает без интернета.
-- Summary через встроенный OpenAI-совместимый `talkis-llm` runtime с GGUF-моделями, например Qwen2.5 Instruct
+- Для локальных саммари выберите текстовую модель, например QVikhr 3 1.7B. Для перевода выделенного текста можно независимо выбрать Hy-MT3 или OPUS-MT.
+- Новые установки показывают обновлённый каталог. Скачанные или выбранные ранее версии, включая Nemotron Q8 и Qwen2.5, по-прежнему доступны в настройках.
 - Speaker diarization, endpoint по умолчанию `http://127.0.0.1:8003`
 
 Если порт по умолчанию занят, Talkis запускает управляемый рантайм на свободном fallback-порту и сохраняет фактический endpoint в настройках.
@@ -391,6 +400,8 @@ cargo check --manifest-path src-tauri/Cargo.toml
 bun run check:release
 bun run tauri build
 bun run build:release:macos
+bun run build:release:windows
+bun run build:release:linux
 bun run logs
 ```
 
@@ -398,7 +409,7 @@ bun run logs
 
 ```bash
 sudo apt update
-sudo apt install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev libasound2-dev librsvg2-dev patchelf clang libclang-dev cmake
+sudo apt install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev libasound2-dev libpipewire-0.3-dev librsvg2-dev patchelf clang libclang-dev cmake
 ```
 
 ## Структура проекта
