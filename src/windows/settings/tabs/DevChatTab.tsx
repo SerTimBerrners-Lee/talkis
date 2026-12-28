@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactElement, UIEvent } from "react";
 
 import { LANGUAGES } from "../../../config/languages";
+import { cleanChatReply, previousChatTurns } from "../../../lib/devChatMessages";
 import {
   IconArrowUp,
   IconCheck,
@@ -82,13 +83,6 @@ const COMMON_LANGUAGE_ALIASES: Record<string, string[]> = {
   kk: ["казахский", "казахскии", "қазақша", "kazakh"],
   tr: ["турецкий", "турецкии", "turkish", "turkce"],
 };
-
-function chatPayload(messages: ChatMessage[]): string {
-  const lines = messages
-    .slice(-12)
-    .map((message) => `${message.role === "user" ? "Пользователь" : "Модель"}: ${message.text}`);
-  return lines.join("\n\n");
-}
 
 function normalizeTextToken(value: string): string {
   return value
@@ -401,8 +395,17 @@ export function DevChatTab({
   );
   const visibleMessages = useMemo(() => {
     const firstVisibleIndex = Math.max(0, messages.length - visibleMessageCount);
-    return messages.slice(firstVisibleIndex);
-  }, [messages, visibleMessageCount]);
+    // Clean legacy responses for display, copying and translation without
+    // rewriting the original conversation in IndexedDB.
+    return messages.slice(firstVisibleIndex).map((message, index) => {
+      if (message.role !== "assistant") return message;
+
+      const previous = messages[firstVisibleIndex + index - 1];
+      const question = previous?.role === "user" ? previous.text : "";
+      const text = cleanChatReply(message.text, question);
+      return { ...message, text: text || t("devChat.emptyResponse") };
+    });
+  }, [messages, visibleMessageCount, t]);
   const hiddenMessageCount = messages.length - visibleMessages.length;
   const quickSuggestions = useMemo<QuickSuggestion[]>(
     () => [
@@ -590,15 +593,19 @@ export function DevChatTab({
         ]
           .filter(Boolean)
           .join("\n\n");
+    const text = isLongText
+      ? embedded.sourceText
+      : [historyContext.contextText, latestUserText].filter(Boolean).join("\n\n");
+    const history = isLongText
+      ? undefined
+      : previousChatTurns(
+          contextMessages.slice(0, -1),
+          LOCAL_TEXT_PROCESSING_LIMITS.directChars - text.length,
+        );
+
     const result = await processLongTextWithPrompt({
-      text: isLongText
-        ? embedded.sourceText
-        : [
-            historyContext.contextText,
-            `Диалог:\n${chatPayload(contextMessages)}`,
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
+      text,
+      history,
       prompt: {
         prompt: promptText,
         temperature: 0.3,
@@ -610,7 +617,7 @@ export function DevChatTab({
     return {
       id: crypto.randomUUID(),
       role: "assistant",
-      text: result.trim() || t("devChat.emptyResponse"),
+      text: cleanChatReply(result, latestUserText),
       durationMs: Date.now() - startedAt,
       sources: historyContext.sources,
     };

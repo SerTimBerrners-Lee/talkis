@@ -1854,8 +1854,33 @@ struct ModelListItem {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "lowercase")]
+enum ConversationRole {
+    User,
+    Assistant,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct ConversationTurn {
+    role: ConversationRole,
+    content: String,
+}
+
+fn text_messages(prompt: &str, history: &[ConversationTurn], text: &str) -> Vec<serde_json::Value> {
+    let mut messages = Vec::with_capacity(history.len() + 2);
+    messages.push(serde_json::json!({ "role": "system", "content": prompt }));
+    for turn in history {
+        messages.push(serde_json::json!(turn));
+    }
+    messages.push(serde_json::json!({ "role": "user", "content": text }));
+    messages
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 pub struct ProcessTextRequest {
     pub text: String,
+    #[serde(default)]
+    history: Vec<ConversationTurn>,
     pub prompt: String,
     #[serde(default)]
     pub temperature: Option<f64>,
@@ -1942,10 +1967,7 @@ pub async fn process_text(req: ProcessTextRequest) -> Result<ProcessTextResponse
 
     let mut payload = serde_json::json!({
         "model": model,
-        "messages": [
-            { "role": "system", "content": prompt },
-            { "role": "user", "content": text },
-        ],
+        "messages": text_messages(prompt, &req.history, text),
         "temperature": req.temperature.unwrap_or(0.3),
         "stream": false,
     });
@@ -2913,6 +2935,33 @@ mod tests {
             device_token: Some("stale-cloud-token".to_string()),
             speaker_diarization: true,
         }
+    }
+
+    #[test]
+    fn text_requests_keep_chat_roles_separate_and_legacy_requests_unchanged() {
+        let mut request = serde_json::json!({"text": "Привет", "prompt": "Talkis"});
+        let first: super::ProcessTextRequest = serde_json::from_value(request.clone()).unwrap();
+        let messages = super::text_messages(&first.prompt, &first.history, &first.text);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(
+            messages[1],
+            serde_json::json!({"role":"user","content":"Привет"})
+        );
+
+        request["history"] = serde_json::json!([
+            {"role":"user", "content":"Начало"},
+            {"role":"assistant", "content":"Ответ"}
+        ]);
+        let chat: super::ProcessTextRequest = serde_json::from_value(request.clone()).unwrap();
+        let messages = super::text_messages(&chat.prompt, &chat.history, &chat.text);
+        assert_eq!(messages.len(), 4);
+        assert_eq!(messages[0]["role"], "system");
+        assert_eq!(messages[1], request["history"][0]);
+        assert_eq!(messages[2], request["history"][1]);
+        assert_eq!(messages[3]["content"], "Привет");
+
+        request["history"][0]["role"] = serde_json::json!("system");
+        assert!(serde_json::from_value::<super::ProcessTextRequest>(request).is_err());
     }
 
     #[test]

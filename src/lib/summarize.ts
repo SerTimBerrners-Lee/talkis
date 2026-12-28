@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { AppSettings, HistoryEntry } from "./store";
 import { processTextWithCloudPrompt } from "./cloudTextProcessing";
 import { tn } from "./i18n";
+import type { ChatTurn } from "./devChatMessages";
 
 /**
  * Long transcripts (videos / hour-long calls) don't fit a model's context, so
@@ -41,6 +42,7 @@ export interface SummarizeParams {
 }
 
 export interface ProcessLongTextParams extends SummarizeParams {
+  history?: ChatTurn[];
   emptyTextError?: string;
   emptyPromptError?: string;
   noModelError?: string;
@@ -116,6 +118,7 @@ export function splitIntoChunks(
 }
 
 type RunOnce = (params: {
+  history?: ChatTurn[];
   text: string;
   prompt: string;
   temperature?: number;
@@ -139,13 +142,14 @@ function cloudRunner(settings: AppSettings): RunOnce {
 }
 
 function llmRunner(endpoint: string, model: string, apiKey: string): RunOnce {
-  return async ({ text, prompt, temperature, maxTokens }) => {
+  return async ({ text, prompt, temperature, maxTokens, history }) => {
     const response = await invoke<ProcessTextResponse>("process_text", {
       req: {
         text,
         prompt,
         temperature: temperature ?? null,
         max_tokens: maxTokens ?? null,
+        history,
         endpoint: endpoint || null,
         model: model || null,
         api_key: apiKey || null,
@@ -176,7 +180,7 @@ function localLlmRunner(
   apiKey: string,
 ): RunOnce {
   let baseUrl: string | null = null;
-  return async ({ text, prompt, temperature, maxTokens }) => {
+  return async ({ text, prompt, temperature, maxTokens, history }) => {
     let lastRestartableError: unknown = null;
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -194,6 +198,7 @@ function localLlmRunner(
             prompt,
             temperature: temperature ?? null,
             max_tokens: maxTokens ?? null,
+            history,
             endpoint: baseUrl || fallbackEndpoint || null,
             model: model || null,
             api_key: apiKey || null,
@@ -489,6 +494,7 @@ export async function runTextMapReduce(
  */
 export async function processLongTextWithPrompt({
   text,
+  history,
   prompt,
   settings,
   onProgress,
@@ -512,11 +518,24 @@ export async function processLongTextWithPrompt({
     throw new Error(noModelError);
   }
 
+  // The cloud proxy accepts only text and prompt. Keep past messages in
+  // user content there, without labelling the current request as a speaker.
+  let input = trimmed;
+  let run = backend.run;
+  if (history?.length && backend.kind === "cloud") {
+    const context = history.map(({ role, content }) =>
+      (role === "user" ? "Пользователь: " : "Модель: ") + content,
+    );
+    input = [...context, trimmed].join("\n\n");
+  } else if (history?.length) {
+    run = (params) => backend.run({ ...params, history });
+  }
+
   return runTextMapReduce(
-    trimmed,
+    input,
     instruction,
     prompt.temperature,
-    backend.run,
+    run,
     onProgress,
     shouldCancel,
     backend.kind === "local" ? LOCAL_TEXT_PROCESSING_LIMITS : undefined,
