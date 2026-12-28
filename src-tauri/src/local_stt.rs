@@ -21,7 +21,10 @@ const DIARIZATION_RUNTIME_NAME: &str = "talkis-diarize";
 mod package_install;
 pub(crate) use package_install::verify_model as verify_stt_package;
 
-const WHISPER_RUNTIME_API_VERSION: u32 = 6;
+#[path = "nemotron.rs"]
+mod nemotron;
+
+const WHISPER_RUNTIME_API_VERSION: u32 = 7;
 const DEFAULT_RUNTIME_MANIFEST_URL: &str = "https://talkis.ru/downloads/talkis-stt/manifest.json";
 pub const MODEL_DOWNLOAD_PROGRESS_EVENT: &str = "local-stt-model-download-progress";
 pub const LOCAL_DIARIZATION_MODEL_ID: &str = "sherpa-diarization-pyannote-titanet-int8";
@@ -183,6 +186,16 @@ struct LocalModelInfo {
     url: &'static str,
 }
 
+impl LocalModelInfo {
+    const fn nemotron(package: nemotron::Package) -> Self {
+        Self {
+            id: package.id,
+            file_name: package.file,
+            url: package.url,
+        }
+    }
+}
+
 const LOCAL_WHISPER_MODELS: &[LocalModelInfo] = &[
     LocalModelInfo {
         id: "whisper-tiny",
@@ -224,6 +237,8 @@ const LOCAL_WHISPER_MODELS: &[LocalModelInfo] = &[
         file_name: "parakeet-tdt-0.6b-v2-Q8_0.gguf",
         url: "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/main/parakeet-tdt-0.6b-v2-Q8_0.gguf",
     },
+    LocalModelInfo::nemotron(nemotron::UNIFIED),
+    LocalModelInfo::nemotron(nemotron::STREAMING_Q4),
     LocalModelInfo {
         id: "nvidia/nemotron-3.5-asr-streaming-0.6b",
         file_name: "nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf",
@@ -238,6 +253,11 @@ const LOCAL_WHISPER_MODELS: &[LocalModelInfo] = &[
         id: "moonshine-streaming-tiny",
         file_name: "moonshine-streaming-tiny-Q8_0.gguf",
         url: "https://huggingface.co/handy-computer/moonshine-streaming-tiny-gguf/resolve/main/moonshine-streaming-tiny-Q8_0.gguf",
+    },
+    LocalModelInfo {
+        id: "moonshine-streaming-medium",
+        file_name: "moonshine-streaming-medium-Q8_0.gguf",
+        url: "https://huggingface.co/handy-computer/moonshine-streaming-medium-gguf/resolve/56302cde2ae162d1357a833d91775bcd06e91e1b/moonshine-streaming-medium-Q8_0.gguf",
     },
     LocalModelInfo {
         id: "moonshine-streaming-small",
@@ -369,6 +389,17 @@ fn resolve_models_dir(app: &AppHandle, _custom_dir: Option<&str>) -> Result<Path
 
 fn local_model_info(value: &str) -> Option<&'static LocalModelInfo> {
     let normalized = value.trim().to_lowercase();
+    for package in [nemotron::UNIFIED, nemotron::STREAMING_Q4] {
+        if package.id == normalized
+            || package.file.eq_ignore_ascii_case(&normalized)
+            || package.aliases.contains(&normalized.as_str())
+        {
+            return LOCAL_WHISPER_MODELS
+                .iter()
+                .find(|model| model.id == package.id);
+        }
+    }
+
     match normalized.as_str() {
         "whisper-tiny" | "tiny" | "systran/faster-whisper-tiny" | "whisper-tiny-q4_k.gguf" => {
             LOCAL_WHISPER_MODELS
@@ -433,6 +464,11 @@ fn local_model_info(value: &str) -> Option<&'static LocalModelInfo> {
         "moonshine-streaming-tiny" | "moonshine-streaming-tiny-q8_0.gguf" => LOCAL_WHISPER_MODELS
             .iter()
             .find(|model| model.id == "moonshine-streaming-tiny"),
+        "moonshine-streaming-medium" | "moonshine-streaming-medium-q8_0.gguf" => {
+            LOCAL_WHISPER_MODELS
+                .iter()
+                .find(|model| model.id == "moonshine-streaming-medium")
+        }
         "moonshine-streaming-small" | "moonshine-streaming-small-q8_0.gguf" => LOCAL_WHISPER_MODELS
             .iter()
             .find(|model| model.id == "moonshine-streaming-small"),
@@ -1666,6 +1702,11 @@ mod tests {
                 "moonshine-streaming-tiny.json",
             ),
             (
+                "moonshine-streaming-medium-q8_0.gguf",
+                "moonshine-streaming-medium",
+                "moonshine-streaming-medium.json",
+            ),
+            (
                 "moonshine-streaming-small-q8_0.gguf",
                 "moonshine-streaming-small",
                 "moonshine-streaming-small.json",
@@ -1680,6 +1721,36 @@ mod tests {
                 models_dir.join(expected_marker)
             );
         }
+    }
+
+    #[test]
+    fn nemotron_q4_installs_coexist_with_the_original_model() {
+        let dir = tempfile::tempdir().expect("model directory");
+        let legacy = local_model_info("nemotron-35-asr-streaming-06b").unwrap();
+        let mut expected = vec![legacy.id.to_owned()];
+        fs::write(dir.path().join(legacy.file_name), []).unwrap();
+
+        for package in [nemotron::UNIFIED, nemotron::STREAMING_Q4] {
+            let info = local_model_info(package.aliases[0]).unwrap();
+            assert_eq!(info.id, package.id);
+            assert_eq!(local_model_info(info.file_name).unwrap().id, package.id);
+            assert!(info.url.ends_with(info.file_name));
+            assert_ne!(
+                local_model_marker_path(dir.path(), info),
+                local_model_marker_path(dir.path(), legacy)
+            );
+            fs::write(dir.path().join(info.file_name), []).unwrap();
+            expected.push(info.id.to_owned());
+        }
+        expected.sort();
+        assert_eq!(
+            installed_model_ids_for_runtime(LocalRuntimeKind::Whisper, dir.path()),
+            expected
+        );
+        assert_eq!(
+            resolve_installed_whisper_model(legacy.id, |_| true).as_deref(),
+            Some(legacy.id)
+        );
     }
 
     #[test]

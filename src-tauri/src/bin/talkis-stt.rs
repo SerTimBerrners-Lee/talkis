@@ -22,6 +22,8 @@ use transcribe_cpp::{
 mod gigaam;
 #[path = "talkis-stt/gigaam_stream.rs"]
 mod gigaam_stream;
+#[path = "../nemotron.rs"]
+mod nemotron;
 #[allow(dead_code)] // Shared download metadata is used by the app, not the sidecar.
 #[path = "../stt_packages.rs"]
 mod stt_packages;
@@ -29,7 +31,7 @@ mod stt_packages;
 mod tiny_asr;
 
 const SERVER_NAME: &str = "talkis-stt";
-const RUNTIME_API_VERSION: u32 = 6;
+const RUNTIME_API_VERSION: u32 = 7;
 const MAX_REQUEST_BYTES: usize = 128 * 1024 * 1024;
 const WHISPER_RUN_EXT_KIND: u32 = 0x4E524857;
 const PARAKEET_STREAM_EXT_KIND: u32 = 0x54534B50;
@@ -73,6 +75,19 @@ struct StreamingTranscriptionEvent<'a> {
     text: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<&'a str>,
+}
+
+impl WhisperModel {
+    const fn nemotron(package: nemotron::Package) -> Self {
+        Self {
+            id: package.id,
+            aliases: package.aliases,
+            file_name: package.file,
+            gguf_file_name: package.file,
+            url: package.url,
+            supports_streaming: true,
+        }
+    }
 }
 
 const WHISPER_MODELS: &[WhisperModel] = &[
@@ -181,6 +196,8 @@ const WHISPER_MODELS: &[WhisperModel] = &[
         url: "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/main/parakeet-tdt-0.6b-v2-Q8_0.gguf",
         supports_streaming: false,
     },
+    WhisperModel::nemotron(nemotron::UNIFIED),
+    WhisperModel::nemotron(nemotron::STREAMING_Q4),
     WhisperModel {
         id: "nvidia/nemotron-3.5-asr-streaming-0.6b",
         aliases: &[
@@ -211,6 +228,14 @@ const WHISPER_MODELS: &[WhisperModel] = &[
         file_name: "moonshine-streaming-tiny-Q8_0.gguf",
         gguf_file_name: "moonshine-streaming-tiny-Q8_0.gguf",
         url: "https://huggingface.co/handy-computer/moonshine-streaming-tiny-gguf/resolve/main/moonshine-streaming-tiny-Q8_0.gguf",
+        supports_streaming: true,
+    },
+    WhisperModel {
+        id: "moonshine-streaming-medium",
+        aliases: &["moonshine-streaming-medium-Q8_0.gguf"],
+        file_name: "moonshine-streaming-medium-Q8_0.gguf",
+        gguf_file_name: "moonshine-streaming-medium-Q8_0.gguf",
+        url: "https://huggingface.co/handy-computer/moonshine-streaming-medium-gguf/resolve/56302cde2ae162d1357a833d91775bcd06e91e1b/moonshine-streaming-medium-Q8_0.gguf",
         supports_streaming: true,
     },
     WhisperModel {
@@ -754,7 +779,15 @@ fn transcribe(request: &HttpRequest, config: &RuntimeConfig) -> Result<String, (
             ),
         )
     })?;
-    let capabilities = loaded_model.capabilities();
+    let capabilities = loaded_model.capabilities().map_err(|err| {
+        (
+            500,
+            format!(
+                "Не удалось определить возможности модели {}: {}",
+                model.id, err
+            ),
+        )
+    })?;
     let supports_whisper_options = loaded_model.accepts_ext(ExtSlot::Run, WHISPER_RUN_EXT_KIND);
     let mut session = loaded_model.session().map_err(|err| {
         (
@@ -777,8 +810,15 @@ fn transcribe(request: &HttpRequest, config: &RuntimeConfig) -> Result<String, (
             supports_whisper_options,
         )
     };
-    if streaming_requested {
+    if model.id == nemotron::UNIFIED.id || model.id == nemotron::STREAMING_Q4.id {
+        options.language = normalize_streaming_language(
+            model,
+            multipart.fields.get("language").map(String::as_str),
+        );
+    } else if streaming_requested {
         options.language = normalize_streaming_language(model, options.language.as_deref());
+    }
+    if streaming_requested {
         if !model.supports_streaming {
             return Err((
                 400,
@@ -923,7 +963,15 @@ fn transcribe_streaming(
             ),
         )
     })?;
-    let capabilities = loaded_model.capabilities();
+    let capabilities = loaded_model.capabilities().map_err(|err| {
+        (
+            500,
+            format!(
+                "Не удалось определить возможности модели {}: {}",
+                model.id, err
+            ),
+        )
+    })?;
     let supports_whisper_options = loaded_model.accepts_ext(ExtSlot::Run, WHISPER_RUN_EXT_KIND);
     let mut session = loaded_model.session().map_err(|err| {
         (
@@ -1023,7 +1071,15 @@ fn transcribe_live(
             ),
         )
     })?;
-    let capabilities = loaded_model.capabilities();
+    let capabilities = loaded_model.capabilities().map_err(|err| {
+        (
+            500,
+            format!(
+                "Не удалось определить возможности модели {}: {}",
+                model.id, err
+            ),
+        )
+    })?;
     let supports_whisper_options = loaded_model.accepts_ext(ExtSlot::Run, WHISPER_RUN_EXT_KIND);
     let mut session = loaded_model.session().map_err(|err| {
         (
@@ -1333,11 +1389,39 @@ fn streaming_requested_from_fields(fields: &HashMap<String, String>) -> bool {
 fn normalize_streaming_language(model: &WhisperModel, language: Option<&str>) -> Option<String> {
     let trimmed = language.map(str::trim).filter(|value| !value.is_empty());
 
-    if model.id == "nvidia/nemotron-3.5-asr-streaming-0.6b" {
+    if model.id == nemotron::UNIFIED.id {
+        // Unified uses two-letter language prompts. A regional slot such as
+        // es-ES can refer to a different, untrained prompt in this checkpoint.
+        let language = trimmed
+            .unwrap_or("auto")
+            .split(['-', '_'])
+            .next()
+            .unwrap_or("auto");
+        return Some(language.to_ascii_lowercase());
+    }
+
+    if model.id == "nvidia/nemotron-3.5-asr-streaming-0.6b" || model.id == nemotron::STREAMING_Q4.id
+    {
         return Some(
             match trimmed.unwrap_or("auto") {
                 "auto" => "auto",
                 "ru" => "ru-RU",
+                "nl" => "nl-NL",
+                "tr" => "tr-TR",
+                "vi" => "vi-VN",
+                "uk" => "uk-UA",
+                "pl" => "pl-PL",
+                "sv" => "sv-SE",
+                "cs" => "cs-CZ",
+                "nb" => "nb-NO",
+                "da" => "da-DK",
+                "bg" => "bg-BG",
+                "fi" => "fi-FI",
+                "hr" => "hr-HR",
+                "sk" => "sk-SK",
+                "hu" => "hu-HU",
+                "ro" => "ro-RO",
+                "et" => "et-EE",
                 "en" => "en-US",
                 "de" => "de-DE",
                 "fr" => "fr-FR",
@@ -1954,6 +2038,11 @@ mod tests {
                 "moonshine-streaming-tiny.json",
             ),
             (
+                "moonshine-streaming-medium-Q8_0.gguf",
+                "moonshine-streaming-medium",
+                "moonshine-streaming-medium.json",
+            ),
+            (
                 "moonshine-streaming-small-Q8_0.gguf",
                 "moonshine-streaming-small",
                 "moonshine-streaming-small.json",
@@ -1969,6 +2058,36 @@ mod tests {
                 config.models_dir.join(expected_marker)
             );
         }
+    }
+
+    #[test]
+    fn q4_streaming_packages_keep_distinct_files_and_language_prompts() {
+        let unified = find_model("nemotron-labs-unified-asr-06b-q4").unwrap();
+        let small = find_model("nemotron-35-asr-streaming-06b-q4").unwrap();
+        let legacy = find_model("nemotron-35-asr-streaming-06b").unwrap();
+        assert_ne!(small.id, legacy.id);
+        assert_ne!(small.gguf_file_name, legacy.gguf_file_name);
+        for model in [unified, small] {
+            assert!(model.supports_streaming);
+            assert_eq!(find_model(model.file_name).unwrap().id, model.id);
+            assert!(model.file_name.ends_with("Q4_K_M.gguf"));
+            assert_eq!(
+                normalize_streaming_language(model, None).as_deref(),
+                Some("auto")
+            );
+        }
+        assert_eq!(
+            normalize_streaming_language(unified, Some("ru-RU")).as_deref(),
+            Some("ru")
+        );
+        assert_eq!(
+            normalize_streaming_language(unified, Some("es-ES")).as_deref(),
+            Some("es")
+        );
+        assert_eq!(
+            normalize_streaming_language(small, Some("ru")).as_deref(),
+            Some("ru-RU")
+        );
     }
 
     #[test]

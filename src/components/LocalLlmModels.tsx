@@ -14,6 +14,7 @@ import {
   type Icon,
 } from "../lib/icons";
 
+import { isVisibleLocalModel } from "../config/localCatalog";
 import { AppSettings } from "../lib/store";
 import { useI18n } from "../lib/i18n";
 import { ModelCardDisclosureButton } from "./ModelCardDisclosureButton";
@@ -439,6 +440,10 @@ export function LocalLlmModels({
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {models.map((model) => {
+          if (!isVisibleLocalModel(model.id, model.downloaded, selectedModelId)) {
+            return null;
+          }
+
           const prog = progress[model.id];
           const isDownloading =
             prog?.status === "downloading" || prog?.status === "starting";

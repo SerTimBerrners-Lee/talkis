@@ -10,8 +10,15 @@ import {
 import {
   ONBOARDING_STT_MODELS,
   SETUP_STT_CHOICES,
+  setupSttChoices,
 } from "../config/onboardingSttModels";
 import { GIGAAM_V4, resolveInstalledLocalSttModel } from "../config/gigaamV4";
+import {
+  LEGACY_NEMOTRON_MODELS,
+  NEMOTRON_35_Q4,
+  NEMOTRON_UNIFIED,
+} from "../config/nemotron";
+import { localModelModeSettingsPatch } from "./modelMode";
 import { TINY_ASR } from "../config/tinyAsr";
 
 describe("onboarding local STT helpers", () => {
@@ -106,13 +113,34 @@ describe("onboarding local STT helpers", () => {
     ).toBe(TINY_ASR.id);
   });
 
-  it("offers NVIDIA Nemotron first when no local model is installed", () => {
+  it("recommends Unified Q4 for a fresh setup and for local mode", () => {
     expect(
       resolveOnboardingModelId([], {
         whisperEndpoint: "",
         whisperModel: "",
       }),
-    ).toBe("nemotron-35-asr-streaming-06b");
+    ).toBe(NEMOTRON_UNIFIED.id);
+    expect(localModelModeSettingsPatch().whisperModel).toBe(NEMOTRON_UNIFIED.model);
+    expect(setupSttChoices([]).map((entry) => entry.id)).toEqual([
+      NEMOTRON_UNIFIED.id,
+      NEMOTRON_35_Q4.id,
+      TINY_ASR.id,
+    ]);
+    expect(SETUP_STT_CHOICES.filter((model) => model.recommended).map((model) => model.id))
+      .toEqual([NEMOTRON_UNIFIED.id]);
+  });
+
+  it("keeps installed Nemotron models selectable without conflating Q4 and Q8", () => {
+    for (const legacy of LEGACY_NEMOTRON_MODELS) {
+      const installed = [legacy.model, NEMOTRON_35_Q4.model];
+      const choices = setupSttChoices(installed);
+
+      expect(choices.filter((model) => installed.includes(model.model))).toHaveLength(2);
+      expect(resolveOnboardingModelId(installed, {
+        whisperEndpoint: "http://127.0.0.1:8000",
+        whisperModel: legacy.model,
+      })).toBe(legacy.id);
+    }
   });
 
   it("activates local STT without removing unrelated settings", () => {

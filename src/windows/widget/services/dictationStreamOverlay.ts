@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { GIGAAM_V4 } from "../../../config/gigaamV4";
+import { NEMOTRON_MODELS } from "../../../config/nemotron";
 import { TINY_ASR } from "../../../config/tinyAsr";
 import type { DictationStreamUpdatePayload } from "../../../lib/hotkeyEvents";
 import { logInfo } from "../../../lib/logger";
@@ -30,19 +31,10 @@ export interface LiveTranscriptionResult {
 }
 
 const LOCAL_STREAMING_STT_MODELS = [
+  ...NEMOTRON_MODELS.map(({ id, model }) => ({ catalogIds: [id, model], model })),
   {
-    catalogIds: [
-      "nemotron-35-asr-streaming-06b",
-      "nvidia/nemotron-3.5-asr-streaming-0.6b",
-    ],
-    model: "nvidia/nemotron-3.5-asr-streaming-0.6b",
-  },
-  {
-    catalogIds: [
-      "nemotron-speech-streaming-en-06b",
-      "nvidia/nemotron-speech-streaming-en-0.6b",
-    ],
-    model: "nvidia/nemotron-speech-streaming-en-0.6b",
+    catalogIds: ["moonshine-streaming-medium"],
+    model: "moonshine-streaming-medium",
   },
   {
     catalogIds: ["moonshine-streaming-small"],

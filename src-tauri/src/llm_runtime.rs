@@ -37,15 +37,94 @@ struct LlmModelInfo {
     recommended: bool,
 }
 
-/// Built-in catalog of local text models (GGUF for llama.cpp). Qwen3 is the
-/// default starter line; Qwen2.5 remains for users who already downloaded it.
+/// Retired packages remain addressable by saved ID and file name.
 static LLM_CATALOG: &[LlmModelInfo] = &[
+    LlmModelInfo {
+        id: "qvikhr-3-1.7b-noreasoning-q4",
+        file_name: "QVikhr-3-1.7B-Instruction-noreasoning-Q4_K_M.gguf",
+        url: "https://huggingface.co/Vikhrmodels/QVikhr-3-1.7B-Instruction-noreasoning-GGUF/resolve/f110f16bba76d25148374ca017e659343defe583/QVikhr-3-1.7B-Instruction-noreasoning-Q4_K_M.gguf",
+        label: "QVikhr 3 1.7B NoReasoning",
+        description: "Для русскоязычных саммари и редактирования текста без вывода рассуждений.",
+        size_label: "1.1 ГБ",
+        min_ram_gb: 8,
+        profile_label: "Саммари",
+        languages_label: "RU / EN",
+        speed: "очень быстро",
+        accuracy: "средняя+",
+        language_label: "RU / EN",
+        avatar_family: "qwen",
+        recommended: true,
+    },
+    LlmModelInfo {
+        id: "qwen3.5-0.8b-q4",
+        file_name: "Qwen3.5-0.8B-Q4_K_M.gguf",
+        url: "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf",
+        label: "Qwen3.5 0.8B",
+        description: "Компактная модель для коротких инструкций и правки текста.",
+        size_label: "533 МБ",
+        min_ram_gb: 8,
+        profile_label: "Компактная",
+        languages_label: "RU / EN / multi",
+        speed: "очень быстро",
+        accuracy: "средняя",
+        language_label: "RU / EN / multi",
+        avatar_family: "qwen",
+        recommended: false,
+    },
+    LlmModelInfo {
+        id: "lfm2.5-2.6b-q4",
+        file_name: "LFM2.5-2.6B-Q4_K_M.gguf",
+        url: "https://huggingface.co/LiquidAI/LFM2.5-2.6B-GGUF/resolve/e7caca5d835a3901a8e0d63e94009429bafafdfc/LFM2.5-2.6B-Q4_K_M.gguf",
+        label: "LFM2.5 2.6B",
+        description: "Модель Liquid AI для выполнения инструкций и форматирования текста.",
+        size_label: "1.7 ГБ",
+        min_ram_gb: 8,
+        profile_label: "Инструкции",
+        languages_label: "multi",
+        speed: "быстро",
+        accuracy: "средняя+",
+        language_label: "multi",
+        avatar_family: "liquid",
+        recommended: false,
+    },
+    LlmModelInfo {
+        id: "qwen3-4b-instruct-2507-q4",
+        file_name: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        url: "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        label: "Qwen3 4B Instruct 2507",
+        description: "Саммари и обработка текста по инструкции без режима рассуждений.",
+        size_label: "2.5 ГБ",
+        min_ram_gb: 8,
+        profile_label: "Инструкции",
+        languages_label: "RU / EN / multi",
+        speed: "быстро",
+        accuracy: "высокая",
+        language_label: "RU / EN / multi",
+        avatar_family: "qwen",
+        recommended: false,
+    },
+    LlmModelInfo {
+        id: "qwen3.5-4b-q4",
+        file_name: "Qwen3.5-4B-Q4_K_M.gguf",
+        url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+        label: "Qwen3.5 4B",
+        description: "Многоязычная модель для сводок, выделения решений и задач.",
+        size_label: "2.7 ГБ",
+        min_ram_gb: 8,
+        profile_label: "Саммари",
+        languages_label: "RU / EN / multi",
+        speed: "средне",
+        accuracy: "высокая",
+        language_label: "RU / EN / multi",
+        avatar_family: "qwen",
+        recommended: false,
+    },
     LlmModelInfo {
         id: "qwen3-1.7b-instruct-q4",
         file_name: "Qwen3-1.7B-Q4_K_M.gguf",
         url: "https://huggingface.co/lm-kit/qwen-3-1.7b-instruct-gguf/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
         label: "Qwen3 1.7B Instruct",
-        description: "Быстрая модель для коротких саммари и правки текста. Рекомендуется по умолчанию.",
+        description: "Быстрая модель для коротких саммари и правки текста.",
         size_label: "1.2 ГБ",
         min_ram_gb: 8,
         profile_label: "Быстрая",
@@ -54,7 +133,7 @@ static LLM_CATALOG: &[LlmModelInfo] = &[
         accuracy: "средняя+",
         language_label: "119+",
         avatar_family: "qwen",
-        recommended: true,
+        recommended: false,
     },
     LlmModelInfo {
         id: "granite-3.3-2b-instruct-q4",
@@ -198,19 +277,41 @@ struct RunningLlm {
     model_id: String,
 }
 
-fn runtime_state() -> &'static Mutex<Option<RunningLlm>> {
-    static STATE: OnceLock<Mutex<Option<RunningLlm>>> = OnceLock::new();
-    STATE.get_or_init(|| Mutex::new(None))
+// The translation engine must never evict the user's active text model.
+pub(crate) struct ManagedRuntime {
+    running: Mutex<Option<RunningLlm>>,
+    startup: tokio::sync::Mutex<()>,
+    preferred_port: Option<u16>,
+    ports: std::ops::Range<u16>,
 }
 
-fn clear_runtime_if_pid(pid: u32) {
-    let mut guard = runtime_state()
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
-    if guard.as_ref().map(|running| running.pid) == Some(pid) {
-        *guard = None;
+impl ManagedRuntime {
+    const fn new(preferred_port: Option<u16>, ports: std::ops::Range<u16>) -> Self {
+        Self {
+            running: Mutex::new(None),
+            startup: tokio::sync::Mutex::const_new(()),
+            preferred_port,
+            ports,
+        }
+    }
+
+    fn clear_if_pid(&self, pid: u32) {
+        let mut guard = self.running.lock().unwrap_or_else(|err| err.into_inner());
+        if guard.as_ref().map(|running| running.pid) == Some(pid) {
+            *guard = None;
+        }
+    }
+
+    pub(crate) fn stop(&self) {
+        let mut guard = self.running.lock().unwrap_or_else(|err| err.into_inner());
+        if let Some(running) = guard.take() {
+            let _ = running.child.kill();
+        }
     }
 }
+
+static TEXT_RUNTIME: ManagedRuntime = ManagedRuntime::new(Some(LLM_DEFAULT_PORT), 18200..18250);
+pub(crate) static TRANSLATION_RUNTIME: ManagedRuntime = ManagedRuntime::new(None, 18250..18300);
 
 fn llama_stderr_is_error(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
@@ -222,6 +323,7 @@ fn llama_stderr_is_error(line: &str) -> bool {
 }
 
 fn drain_runtime_events(
+    runtime: &'static ManagedRuntime,
     mut events: tauri::async_runtime::Receiver<CommandEvent>,
     pid: u32,
     model_id: String,
@@ -259,7 +361,7 @@ fn drain_runtime_events(
                             model_id, pid, payload.code, payload.signal
                         ),
                     );
-                    clear_runtime_if_pid(pid);
+                    runtime.clear_if_pid(pid);
                     break;
                 }
                 _ => {}
@@ -293,16 +395,13 @@ fn port_is_available(port: u16) -> bool {
     TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
 
-fn find_port() -> u16 {
-    if port_is_available(LLM_DEFAULT_PORT) {
-        return LLM_DEFAULT_PORT;
-    }
-    for port in 18200u16..18250 {
-        if port_is_available(port) {
-            return port;
-        }
-    }
-    LLM_DEFAULT_PORT
+fn find_port(runtime: &ManagedRuntime) -> Result<u16, String> {
+    runtime
+        .preferred_port
+        .into_iter()
+        .chain(runtime.ports.clone())
+        .find(|port| port_is_available(*port))
+        .ok_or_else(|| "Нет свободного порта для локальной модели.".to_string())
 }
 
 /// OpenAI-compatible base URL llama-server exposes (so `/chat/completions` is appended).
@@ -528,17 +627,29 @@ pub async fn ensure_runtime(app: &AppHandle, model_id: &str) -> Result<String, S
         return Err(format!("Модель «{}» ещё не скачана", info.label));
     }
 
+    ensure_model_runtime(&TEXT_RUNTIME, app, info.id, path).await
+}
+
+pub(crate) async fn ensure_model_runtime(
+    runtime: &'static ManagedRuntime,
+    app: &AppHandle,
+    model_id: &str,
+    path: PathBuf,
+) -> Result<String, String> {
+    let _startup = runtime.startup.lock().await;
     let client = reqwest::Client::builder()
+        .no_proxy()
         .pool_max_idle_per_host(0)
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
 
     let existing_port = {
-        let guard = runtime_state()
+        let guard = runtime
+            .running
             .lock()
             .unwrap_or_else(|err| err.into_inner());
         if let Some(running) = guard.as_ref() {
-            if running.model_id == info.id {
+            if running.model_id == model_id {
                 Some(running.port)
             } else {
                 None
@@ -550,13 +661,18 @@ pub async fn ensure_runtime(app: &AppHandle, model_id: &str) -> Result<String, S
 
     if let Some(port) = existing_port {
         if health_ok(&client, port).await {
+            // Translation requests are serialized and immediately run inference.
+            // Avoid creating another context for a synthetic prompt per chunk.
+            if std::ptr::eq(runtime, &TRANSLATION_RUNTIME) {
+                return Ok(base_url(port));
+            }
             match chat_completions_ready_with_timeout(&client, port, Duration::from_secs(8)).await {
                 Ok(()) => return Ok(base_url(port)),
                 Err(message) => logger::log_error(
                     "LOCAL_LLM",
                     &format!(
                         "Detected stale local LLM runtime on port {} ({}): {}",
-                        port, info.id, message
+                        port, model_id, message
                     ),
                 ),
             }
@@ -565,16 +681,15 @@ pub async fn ensure_runtime(app: &AppHandle, model_id: &str) -> Result<String, S
                 "LOCAL_LLM",
                 &format!(
                     "Detected stopped local LLM runtime on port {} ({})",
-                    port, info.id
+                    port, model_id
                 ),
             );
         }
-        stop_runtime();
     }
 
-    stop_runtime();
+    runtime.stop();
 
-    let port = find_port();
+    let port = find_port(runtime)?;
     let (events, child) = app
         .shell()
         .sidecar(LLM_RUNTIME_NAME)
@@ -593,31 +708,43 @@ pub async fn ensure_runtime(app: &AppHandle, model_id: &str) -> Result<String, S
         .spawn()
         .map_err(|err| format!("Не удалось запустить LLM-рантайм: {}", err))?;
     let pid = child.pid();
-    drain_runtime_events(events, pid, info.id.to_string());
 
     {
-        let mut guard = runtime_state()
+        let mut guard = runtime
+            .running
             .lock()
             .unwrap_or_else(|err| err.into_inner());
         *guard = Some(RunningLlm {
             child,
             pid,
             port,
-            model_id: info.id.to_string(),
+            model_id: model_id.to_string(),
         });
     }
 
+    drain_runtime_events(runtime, events, pid, model_id.to_string());
+
     for _ in 0..180 {
+        if runtime
+            .running
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .as_ref()
+            .map(|r| r.pid)
+            != Some(pid)
+        {
+            return Err("Процесс локальной модели остановился при запуске.".to_string());
+        }
         if health_ok(&client, port).await {
             if let Err(message) = chat_completions_ready(&client, port).await {
                 logger::log_error(
                     "LOCAL_LLM",
                     &format!(
                         "llama-server chat/completions warmup failed on port {} ({}): {}",
-                        port, info.id, message
+                        port, model_id, message
                     ),
                 );
-                stop_runtime();
+                runtime.stop();
                 return Err(format!(
                     "Локальный LLM-рантайм запустился, но не смог выполнить тестовый запрос к /v1/chat/completions: {}",
                     message
@@ -625,24 +752,19 @@ pub async fn ensure_runtime(app: &AppHandle, model_id: &str) -> Result<String, S
             }
             logger::log_info(
                 "LOCAL_LLM",
-                &format!("llama-server ready on port {} ({})", port, info.id),
+                &format!("llama-server ready on port {} ({})", port, model_id),
             );
             return Ok(base_url(port));
         }
         tokio::time::sleep(Duration::from_millis(1000)).await;
     }
 
-    stop_runtime();
+    runtime.stop();
     Err("Локальный LLM-рантайм не запустился (timeout)".to_string())
 }
 
 pub fn stop_runtime() {
-    let mut guard = runtime_state()
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
-    if let Some(running) = guard.take() {
-        let _ = running.child.kill();
-    }
+    TEXT_RUNTIME.stop();
 }
 
 #[derive(Serialize)]
@@ -691,13 +813,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_starts_with_recommended_qwen3_models() {
-        let ids: Vec<&str> = LLM_CATALOG.iter().map(|model| model.id).collect();
-
-        assert_eq!(ids[0], "qwen3-1.7b-instruct-q4");
-        assert!(ids.contains(&"qwen3-4b-instruct-q4"));
-        assert!(ids.contains(&"qwen3-8b-instruct-q4"));
+    fn new_text_models_are_pinned_and_only_qvikhr_is_recommended() {
+        assert_eq!(LLM_CATALOG[0].id, "qvikhr-3-1.7b-noreasoning-q4");
         assert!(LLM_CATALOG[0].recommended);
+        assert_eq!(
+            LLM_CATALOG.iter().filter(|model| model.recommended).count(),
+            1
+        );
+        for id in [
+            "qvikhr-3-1.7b-noreasoning-q4",
+            "qwen3.5-0.8b-q4",
+            "lfm2.5-2.6b-q4",
+            "qwen3-4b-instruct-2507-q4",
+            "qwen3.5-4b-q4",
+        ] {
+            let model = model_info(id).unwrap();
+            assert!(model.url.ends_with(model.file_name));
+            assert!(!model.url.contains("/main/"));
+            assert_eq!(
+                LLM_CATALOG
+                    .iter()
+                    .filter(|m| m.file_name == model.file_name)
+                    .count(),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn translation_has_a_separate_runtime_and_port_range() {
+        assert!(TRANSLATION_RUNTIME.ports.start >= TEXT_RUNTIME.ports.end);
+        assert!(!TRANSLATION_RUNTIME.ports.contains(&LLM_DEFAULT_PORT));
     }
 
     #[test]
@@ -739,7 +885,8 @@ pub fn delete_local_llm_model(app: AppHandle, model_id: String) -> Result<(), St
         .ok_or_else(|| format!("Неизвестная локальная модель «{}»", model_id))?;
 
     let running_same = {
-        let guard = runtime_state()
+        let guard = TEXT_RUNTIME
+            .running
             .lock()
             .unwrap_or_else(|err| err.into_inner());
         guard
@@ -778,7 +925,8 @@ pub struct LocalLlmStatus {
 
 #[tauri::command]
 pub fn get_local_llm_status() -> LocalLlmStatus {
-    let guard = runtime_state()
+    let guard = TEXT_RUNTIME
+        .running
         .lock()
         .unwrap_or_else(|err| err.into_inner());
     match guard.as_ref() {

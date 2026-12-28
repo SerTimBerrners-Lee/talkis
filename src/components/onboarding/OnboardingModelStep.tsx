@@ -4,6 +4,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 
 import {
   SETUP_STT_CHOICES,
+  setupSttChoices,
   type OnboardingSttModel,
 } from "../../config/onboardingSttModels";
 import { SETTINGS_UPDATED_EVENT } from "../../lib/hotkeyEvents";
@@ -87,7 +88,8 @@ export function OnboardingModelStep({
     null,
   );
 
-  const activeInstalledModel = SETUP_STT_CHOICES.some(
+  const choices = setupSttChoices(installedModels);
+  const activeInstalledModel = choices.some(
     (model) =>
       installedModels.includes(model.model) &&
       isLocalModelActive(settings, model),
@@ -374,7 +376,7 @@ export function OnboardingModelStep({
           </div>
         )}
 
-        {SETUP_STT_CHOICES.map((onboardingModel) => {
+        {choices.map((onboardingModel) => {
           const installed = installedModels.includes(onboardingModel.model);
           const selected =
             installed && isLocalModelActive(settings, onboardingModel);

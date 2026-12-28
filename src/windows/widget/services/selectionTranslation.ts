@@ -13,6 +13,8 @@ import { LANGUAGES } from "../../../config/languages";
 
 const DIRECT_LIMIT_CHARS = 12000;
 const CHUNK_LIMIT_CHARS = 9000;
+const HY_MT_PROVIDER = "hy-mt3-1.8b-q4";
+const OPUS_INT8_PROVIDER = "opus-mt-ru-en-int8";
 const NLLB_TRANSLATOR_PROVIDER = "nllb-200";
 const OPUS_RU_EN_TRANSLATOR_PROVIDER = "opus-mt-ru-en";
 const OPUS_EN_RU_TRANSLATOR_PROVIDER = "opus-mt-en-ru";
@@ -218,6 +220,8 @@ function resolveLocalTranslatorProvider(provider: string): string | null {
     return NLLB_TRANSLATOR_PROVIDER;
   }
   if (
+    provider === HY_MT_PROVIDER ||
+    provider === OPUS_INT8_PROVIDER ||
     provider === NLLB_TRANSLATOR_PROVIDER ||
     provider === OPUS_RU_EN_TRANSLATOR_PROVIDER ||
     provider === OPUS_EN_RU_TRANSLATOR_PROVIDER
@@ -287,28 +291,26 @@ function localTranslatorProviderCandidates(
   selectedProvider: string | null,
   targetLanguage: string,
 ): string[] {
-  if (selectedProvider === NLLB_TRANSLATOR_PROVIDER) {
-    return [NLLB_TRANSLATOR_PROVIDER];
+  if (!selectedProvider) return [];
+  if (selectedProvider === HY_MT_PROVIDER || selectedProvider === NLLB_TRANSLATOR_PROVIDER) {
+    return [selectedProvider];
   }
-  if (selectedProvider === OPUS_RU_EN_TRANSLATOR_PROVIDER) {
-    if (targetLanguage === "en") {
-      return [OPUS_RU_EN_TRANSLATOR_PROVIDER, NLLB_TRANSLATOR_PROVIDER];
-    }
-    if (targetLanguage === "ru") {
-      return [OPUS_EN_RU_TRANSLATOR_PROVIDER, NLLB_TRANSLATOR_PROVIDER];
-    }
-    return [NLLB_TRANSLATOR_PROVIDER];
+
+  const multilingual = selectedProvider === OPUS_RU_EN_TRANSLATOR_PROVIDER
+    ? [NLLB_TRANSLATOR_PROVIDER, HY_MT_PROVIDER]
+    : [HY_MT_PROVIDER, NLLB_TRANSLATOR_PROVIDER];
+
+  if (targetLanguage === "ru") {
+    return [OPUS_EN_RU_TRANSLATOR_PROVIDER, ...multilingual];
   }
-  if (selectedProvider === OPUS_EN_RU_TRANSLATOR_PROVIDER) {
-    if (targetLanguage === "ru") {
-      return [OPUS_EN_RU_TRANSLATOR_PROVIDER, NLLB_TRANSLATOR_PROVIDER];
-    }
-    if (targetLanguage === "en") {
-      return [OPUS_RU_EN_TRANSLATOR_PROVIDER, NLLB_TRANSLATOR_PROVIDER];
-    }
-    return [NLLB_TRANSLATOR_PROVIDER];
+  if (targetLanguage === "en") {
+    const pairs = selectedProvider === OPUS_RU_EN_TRANSLATOR_PROVIDER
+      ? [OPUS_RU_EN_TRANSLATOR_PROVIDER, OPUS_INT8_PROVIDER]
+      : [OPUS_INT8_PROVIDER, OPUS_RU_EN_TRANSLATOR_PROVIDER];
+    return [...pairs, ...multilingual];
   }
-  return [];
+
+  return multilingual;
 }
 
 function resolveLlmTranslationBackend(

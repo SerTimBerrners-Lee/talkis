@@ -148,6 +148,67 @@ describe("selected text translation backend selection", () => {
     expect(llmCalls).toEqual([]);
   });
 
+  for (const provider of ["opus-mt-ru-en-int8", "hy-mt3-1.8b-q4"]) {
+    it("uses the selected local translator " + provider, async () => {
+      const calls: string[] = [];
+      const result = await translateSelectedText({
+        text: "Привет",
+        settings: settings({
+          translation: {
+            selectionTargetLanguage: "en",
+            selectionLocalTranslatorProvider: provider,
+          },
+        }),
+        deps: {
+          listLocalTranslators: async () => [
+            { provider: "opus-mt-ru-en", status: "ready" },
+            { provider, status: "ready" },
+          ],
+          translateWithLocalTranslator: async (req) => {
+            calls.push(req.provider);
+            return "Hello";
+          },
+          resolveSummaryBackend: () => null,
+        },
+      });
+
+      expect(result).toBe("Hello");
+      expect(calls).toEqual([provider]);
+    });
+  }
+
+  it("routes reverse OPUS translation to INT8 and uses Hy-MT3 for other languages", async () => {
+    for (const [language, expected] of [
+      ["en", "opus-mt-ru-en-int8"],
+      ["de", "hy-mt3-1.8b-q4"],
+    ]) {
+      const calls: string[] = [];
+      await translateSelectedText({
+        text: "Привет",
+        settings: settings({
+          translation: {
+            selectionTargetLanguage: language,
+            selectionLocalTranslatorProvider: "opus-mt-en-ru",
+          },
+        }),
+        deps: {
+          listLocalTranslators: async () => [
+            { provider: "opus-mt-en-ru", status: "ready" },
+            { provider: "opus-mt-ru-en-int8", status: "ready" },
+            { provider: "hy-mt3-1.8b-q4", status: "ready" },
+          ],
+          translateWithLocalTranslator: async (req) => {
+            calls.push(req.provider);
+            return "OK";
+          },
+          resolveSummaryBackend: () => null,
+        },
+      });
+
+      expect(calls).toEqual([expected]);
+    }
+  });
+
   it("uses OPUS RU -> EN when the pair translator is selected", async () => {
     const llmCalls: string[] = [];
     const opusCalls: string[] = [];

@@ -1,8 +1,9 @@
+import { NEMOTRON_UNIFIED } from "../config/nemotron";
 import type { AppSettings } from "./store";
 
 export const TALKIS_CLOUD_STT_MODEL = "gpt-4o-transcribe";
 export const DEFAULT_LOCAL_STT_ENDPOINT = "http://127.0.0.1:8000";
-export const DEFAULT_LOCAL_STT_MODEL = "whisper-large-v3-turbo";
+export const DEFAULT_LOCAL_STT_MODEL = NEMOTRON_UNIFIED.model;
 
 type ModelModeSettingsPatch = Partial<Omit<AppSettings, "translation">>;
 

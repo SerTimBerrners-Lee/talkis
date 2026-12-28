@@ -1,3 +1,4 @@
+mod hy_mt;
 mod text_units;
 
 use self::text_units::{join_translation_results, split_translation_units};
@@ -37,7 +38,7 @@ const OPUS_RU_EN_MODEL_FILES: &[&str] = &[
     "vocab.json",
 ];
 
-const OPUS_EN_RU_MODEL_FILES: &[&str] = &[
+const OPUS_INT8_MODEL_FILES: &[&str] = &[
     "config.json",
     "model.bin",
     "shared_vocabulary.json",
@@ -54,6 +55,7 @@ type CtTranslator = Translator<ct2rs::tokenizers::auto::Tokenizer>;
 
 #[derive(Clone, Copy)]
 enum LocalTranslatorKind {
+    HyMt,
     Nllb,
     MarianPair {
         source_language: &'static str,
@@ -66,6 +68,7 @@ struct LocalTranslatorDefinition {
     legacy_providers: &'static [&'static str],
     name: &'static str,
     model_repo: &'static str,
+    revision: &'static str,
     model_label: &'static str,
     model_files: &'static [&'static str],
     status_message: &'static str,
@@ -85,10 +88,40 @@ impl LocalTranslatorDefinition {
     }
 }
 
+const HY_MT: LocalTranslatorDefinition = LocalTranslatorDefinition {
+    provider: "hy-mt3-1.8b-q4",
+    legacy_providers: &NO_LEGACY_PROVIDERS,
+    name: "Hy-MT3 1.8B",
+    model_repo: "tencent/Hy-MT3-1.8B-GGUF",
+    revision: "02969629feae5b30a9c084179517a5de188f8862",
+    model_label: "Hy-MT3 1.8B Q4",
+    model_files: &[hy_mt::FILE],
+    status_message: "102 языка",
+    installed_message: "Переводчик Hy-MT3 установлен.",
+    deleted_message: "Переводчик Hy-MT3 удалён.",
+    delete_error_prefix: "Не удалось удалить Hy-MT3",
+    not_installed_error: "Переводчик Hy-MT3 не установлен.",
+    empty_result_error: "Hy-MT3 вернул пустой перевод.",
+    unsupported_source_error: None,
+    unsupported_target_error: None,
+    kind: LocalTranslatorKind::HyMt,
+};
+
+const OPUS_RU_EN_INT8: LocalTranslatorDefinition = LocalTranslatorDefinition {
+    provider: "opus-mt-ru-en-int8",
+    name: "OPUS-MT RU → EN INT8",
+    model_repo: "manancode/opus-mt-ru-en-ctranslate2-android",
+    revision: "9f66440658d009510d9e670ae813c7452fd38234",
+    model_label: "OPUS-MT ru-en CTranslate2 INT8",
+    model_files: OPUS_INT8_MODEL_FILES,
+    ..OPUS_RU_EN_TRANSLATOR
+};
+
 const NLLB_TRANSLATOR: LocalTranslatorDefinition = LocalTranslatorDefinition {
     provider: NLLB_TRANSLATOR_PROVIDER,
     legacy_providers: &NLLB_LEGACY_PROVIDERS,
     name: "NLLB-200 Distilled",
+    revision: "main",
     model_repo: "JustFrederik/nllb-200-distilled-600M-ct2-int8",
     model_label: "NLLB-200 distilled 600M INT8",
     model_files: NLLB_MODEL_FILES,
@@ -107,6 +140,7 @@ const OPUS_RU_EN_TRANSLATOR: LocalTranslatorDefinition = LocalTranslatorDefiniti
     provider: OPUS_RU_EN_TRANSLATOR_PROVIDER,
     legacy_providers: &NO_LEGACY_PROVIDERS,
     name: "OPUS-MT RU -> EN",
+    revision: "main",
     model_repo: "gaudi/opus-mt-ru-en-ctranslate2",
     model_label: "OPUS-MT ru-en CTranslate2",
     model_files: OPUS_RU_EN_MODEL_FILES,
@@ -128,9 +162,10 @@ const OPUS_EN_RU_TRANSLATOR: LocalTranslatorDefinition = LocalTranslatorDefiniti
     provider: OPUS_EN_RU_TRANSLATOR_PROVIDER,
     legacy_providers: &NO_LEGACY_PROVIDERS,
     name: "OPUS-MT EN -> RU",
+    revision: "main",
     model_repo: "manancode/opus-mt-en-ru-ctranslate2-android",
     model_label: "OPUS-MT en-ru CTranslate2 INT8",
-    model_files: OPUS_EN_RU_MODEL_FILES,
+    model_files: OPUS_INT8_MODEL_FILES,
     status_message: "английский -> русский",
     installed_message: "Локальный переводчик OPUS-MT EN -> RU установлен.",
     deleted_message: "Локальный переводчик OPUS-MT EN -> RU удалён.",
@@ -185,8 +220,10 @@ fn translator_cache() -> &'static Mutex<HashMap<String, Arc<CtTranslator>>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn local_translator_definitions() -> [&'static LocalTranslatorDefinition; 3] {
+fn local_translator_definitions() -> [&'static LocalTranslatorDefinition; 5] {
     [
+        &HY_MT,
+        &OPUS_RU_EN_INT8,
         &NLLB_TRANSLATOR,
         &OPUS_RU_EN_TRANSLATOR,
         &OPUS_EN_RU_TRANSLATOR,
@@ -250,7 +287,7 @@ fn local_translator_status(
         status: "ready".to_string(),
         managed: true,
         message: Some(format!(
-            "CTranslate2/{}: {}",
+            "{}: {}",
             definition.model_label, definition.status_message
         )),
     }
@@ -285,6 +322,10 @@ pub fn delete_local_translator(
     req: LocalTranslatorProviderRequest,
 ) -> Result<LocalTranslatorResult, String> {
     let definition = ensure_provider(&req.provider)?;
+
+    if matches!(definition.kind, LocalTranslatorKind::HyMt) {
+        crate::llm_runtime::TRANSLATION_RUNTIME.stop();
+    }
 
     if let Ok(dir) = translator_dir(&app, definition) {
         if dir.exists() {
@@ -328,11 +369,14 @@ pub async fn translate_with_local_translator(
         return Err("Нет текста для перевода.".to_string());
     }
 
-    let languages = resolve_translation_languages(definition, &req, source_text)?;
-
     if !is_model_installed(&app, definition) {
         return Err(definition.not_installed_error.to_string());
     }
+
+    if matches!(definition.kind, LocalTranslatorKind::HyMt) {
+        return hy_mt::translate(&app, source_text, &req.target_language).await;
+    }
+    let languages = resolve_translation_languages(definition, &req, source_text)?;
 
     logger::log_info(
         "LOCAL_TRANSLATOR",
@@ -376,6 +420,7 @@ fn resolve_translation_languages(
         .ok_or_else(|| format!("{} не смог определить исходный язык.", definition.name))?;
 
     match definition.kind {
+        LocalTranslatorKind::HyMt => return Err("Для Hy-MT3 требуется llama.cpp.".into()),
         LocalTranslatorKind::Nllb => {}
         LocalTranslatorKind::MarianPair {
             source_language: supported_source,
@@ -421,7 +466,7 @@ async fn download_model_if_needed(
     logger::log_info(
         "LOCAL_TRANSLATOR",
         &format!(
-            "Downloading CTranslate2 model {} from {}",
+            "Downloading translation model {} from {}",
             definition.model_label, definition.model_repo
         ),
     );
@@ -445,8 +490,8 @@ async fn download_model_if_needed(
             continue;
         }
         let url = format!(
-            "https://huggingface.co/{}/resolve/main/{}",
-            definition.model_repo, file
+            "https://huggingface.co/{}/resolve/{}/{}",
+            definition.model_repo, definition.revision, file
         );
         // HEAD is optional for older mirrors. Always check GET headers and
         // periodically check the destination during the transfer as well.
@@ -538,6 +583,7 @@ fn translate_text(
     };
 
     let results = match definition.kind {
+        LocalTranslatorKind::HyMt => return Err("Для Hy-MT3 требуется llama.cpp.".into()),
         LocalTranslatorKind::Nllb => {
             let sources = units
                 .iter()
@@ -706,6 +752,29 @@ mod tests {
         assert!(ensure_provider(OPUS_RU_EN_TRANSLATOR_PROVIDER).is_ok());
         assert!(ensure_provider(OPUS_EN_RU_TRANSLATOR_PROVIDER).is_ok());
         assert!(ensure_provider(LEGACY_TRAD_PROVIDER).is_ok());
+    }
+
+    #[test]
+    fn rotated_translators_keep_independent_packages() {
+        let hy = ensure_provider("hy-mt3-1.8b-q4").unwrap();
+        assert!(matches!(hy.kind, LocalTranslatorKind::HyMt));
+        assert_eq!(hy.model_files, &[hy_mt::FILE]);
+        let compact = ensure_provider("opus-mt-ru-en-int8").unwrap();
+        assert_ne!(compact.provider, OPUS_RU_EN_TRANSLATOR.provider);
+        assert!(!compact.model_files.contains(&"generation_config.json"));
+        assert_eq!(
+            ensure_provider("trad").unwrap().provider,
+            NLLB_TRANSLATOR_PROVIDER
+        );
+        let req = LocalTranslationRequest {
+            provider: compact.provider.to_string(),
+            text: "Привет".to_string(),
+            source_language: "auto".to_string(),
+            target_language: "en".to_string(),
+        };
+        let pair = resolve_translation_languages(compact, &req, &req.text).unwrap();
+        assert_eq!(pair.source_language, "rus_Cyrl");
+        assert_eq!(pair.target_language, "eng_Latn");
     }
 
     #[test]

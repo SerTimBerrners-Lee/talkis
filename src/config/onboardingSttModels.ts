@@ -1,5 +1,6 @@
 import type { MsgKey } from "../lib/i18n";
 import { GIGAAM_V4 } from "./gigaamV4";
+import { NEMOTRON_MODELS, NEMOTRON_UNIFIED, isLegacyNemotron } from "./nemotron";
 import { TINY_ASR } from "./tinyAsr";
 
 export interface OnboardingSttModel {
@@ -18,24 +19,14 @@ export interface OnboardingSttModel {
   recommended?: boolean;
 }
 
-export const DEFAULT_ONBOARDING_STT_MODEL_ID = "nemotron-35-asr-streaming-06b";
+export const DEFAULT_ONBOARDING_STT_MODEL_ID = NEMOTRON_UNIFIED.id;
 
 export const ONBOARDING_STT_MODELS: OnboardingSttModel[] = [
-  {
-    id: "nemotron-35-asr-streaming-06b",
-    name: "NVIDIA Nemotron 3.5 ASR Streaming 0.6B",
-    model: "nvidia/nemotron-3.5-asr-streaming-0.6b",
-    descriptionKey: "models.local.nemotron-35-asr-streaming-06b.description",
-    sizeLabel: "716 MB",
-    languageLabel: "40",
-    downloadBytes: 716_000_000,
-    initials: "N3",
-    engineLabel: "Nemotron",
-    speedLabel: "onboarding.model.speedVeryFast",
+  ...NEMOTRON_MODELS.map((model): OnboardingSttModel => ({
+    ...model,
+    speedLabel: "onboarding.model.speedFast",
     accuracyLabel: "onboarding.model.accuracyHigh",
-    supportsStreaming: true,
-    recommended: true,
-  },
+  })),
   {
     id: "whisper-large-v3-turbo",
     name: "Whisper Large V3 Turbo",
@@ -113,5 +104,15 @@ export const ONBOARDING_STT_MODELS: OnboardingSttModel[] = [
 
 export const SETUP_STT_CHOICES = ONBOARDING_STT_MODELS.filter(
   (model) =>
-    model.id === DEFAULT_ONBOARDING_STT_MODEL_ID || model.id === TINY_ASR.id,
+    model.id === TINY_ASR.id ||
+    (model.engineLabel === "Nemotron" && !isLegacyNemotron(model.model)),
 );
+
+export function setupSttChoices(installed: readonly string[]): OnboardingSttModel[] {
+  return [
+    ...SETUP_STT_CHOICES,
+    ...ONBOARDING_STT_MODELS.filter(
+      (model) => isLegacyNemotron(model.model) && installed.includes(model.model),
+    ),
+  ];
+}

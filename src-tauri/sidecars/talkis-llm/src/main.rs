@@ -3,6 +3,8 @@
 //! an OpenAI-compatible `/v1/chat/completions` endpoint so the desktop app can
 //! run summary locally. The GGUF model path is passed with `-m`.
 
+mod prompts;
+
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -259,15 +261,23 @@ fn chat_completion(
         .unwrap_or(DEFAULT_MAX_TOKENS);
 
     let model = model.lock().unwrap_or_else(|err| err.into_inner());
-    let prompt = build_prompt(&model, messages);
-    let content = generate(
+    let profile = prompts::Profile::for_model(&config.model_path);
+    let prompt = profile
+        .prompt(messages)
+        .unwrap_or_else(|| build_prompt(&model, messages));
+    let (content, truncated) = generate(
         backend,
         &model,
         &prompt,
+        profile.add_bos(),
         temperature,
         max_tokens,
         config.ctx_size,
     )?;
+    let answer = profile.answer(&content);
+    if profile == prompts::Profile::Liquid && answer.is_empty() && max_tokens > 1 {
+        return Err("LFM2.5 не успела сформировать ответ. Сократите текст.".into());
+    }
 
     Ok(json!({
         "id": "chatcmpl-talkis-llm",
@@ -275,8 +285,8 @@ fn chat_completion(
         "model": SERVER_NAME,
         "choices": [{
             "index": 0,
-            "message": { "role": "assistant", "content": content.trim() },
-            "finish_reason": "stop"
+            "message": { "role": "assistant", "content": answer },
+            "finish_reason": if truncated { "length" } else { "stop" }
         }]
     }))
 }
@@ -368,17 +378,18 @@ fn generate(
     backend: &LlamaBackend,
     model: &LlamaModel,
     prompt: &str,
+    add_bos: AddBos,
     temperature: f32,
     max_tokens: i32,
     ctx_size: u32,
-) -> Result<String, String> {
+) -> Result<(String, bool), String> {
     let ctx_params = LlamaContextParams::default().with_n_ctx(NonZeroU32::new(ctx_size));
     let mut ctx = model
         .new_context(backend, ctx_params)
         .map_err(|err| format!("context error: {}", err))?;
 
     let tokens = model
-        .str_to_token(prompt, AddBos::Always)
+        .str_to_token(prompt, add_bos)
         .map_err(|err| format!("tokenize error: {}", err))?;
     let available_output_tokens = ctx_size as i32 - tokens.len() as i32 - 1;
     if available_output_tokens < 64 {
@@ -492,7 +503,7 @@ fn generate(
         ),
     }
 
-    Ok(output)
+    Ok((output, n_cur == limit))
 }
 
 fn write_json(stream: &mut TcpStream, status: u16, body: &Value) -> std::io::Result<()> {

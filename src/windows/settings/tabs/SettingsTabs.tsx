@@ -83,6 +83,8 @@ import {
   GIGAAM_V4,
   resolveInstalledLocalSttModel,
 } from "../../../config/gigaamV4";
+import { isVisibleLocalModel } from "../../../config/localCatalog";
+import { NEMOTRON_MODELS } from "../../../config/nemotron";
 import { TINY_ASR } from "../../../config/tinyAsr";
 import { Dropdown } from "../../../components/Dropdown";
 import { LocalSttModelCard, modelLanguageLabel } from "../../../components/LocalSttModelCard";
@@ -351,7 +353,8 @@ const API_ADAPTERS: ApiAdapterOption[] = [
 interface LocalModelOption {
   id: string;
   name: string;
-  description: string;
+  description?: string;
+  descriptionKey?: MsgKey;
   model: string;
   engineLabel: string;
   runtime: string;
@@ -388,26 +391,16 @@ interface LocalOtherComponent {
 }
 
 const LOCAL_MODEL_OPTIONS: LocalModelOption[] = [
-  {
-    id: "nemotron-35-asr-streaming-06b",
-    name: "NVIDIA Nemotron 3.5 ASR Streaming 0.6B",
-    description:
-      "Мультиязычная streaming ASR-модель Nemotron для очень быстрой локальной диктовки.",
-    model: "nvidia/nemotron-3.5-asr-streaming-0.6b",
-    engineLabel: "Nemotron",
+  ...NEMOTRON_MODELS.map((model): LocalModelOption => ({
+    ...model,
     runtime: "Talkis Local / transcribe.cpp",
     runtimeKind: "whisper",
     size: "0.6B",
-    speed: "очень быстро",
+    speed: "быстро",
     accuracy: "высокая",
-    languageLabel: "40",
-    initials: "N3",
     accent: "#76b900",
-    recommended: true,
     runtimeReady: true,
-    downloadBytes: 716_000_000,
-    supportsStreaming: true,
-  },
+  })),
   {
     ...TINY_ASR,
     description: "Распознавание русской, английской и украинской речи.",
@@ -636,25 +629,6 @@ const LOCAL_MODEL_OPTIONS: LocalModelOption[] = [
     downloadBytes: 730_000_000,
   },
   {
-    id: "nemotron-speech-streaming-en-06b",
-    name: "NVIDIA Nemotron Speech Streaming EN 0.6B",
-    description:
-      "Английская streaming ASR-модель Nemotron с минимальной задержкой для live-диктовки.",
-    model: "nvidia/nemotron-speech-streaming-en-0.6b",
-    engineLabel: "Nemotron",
-    runtime: "Talkis Local / transcribe.cpp",
-    runtimeKind: "whisper",
-    size: "0.6B",
-    speed: "очень быстро",
-    accuracy: "высокая",
-    languageLabel: "English",
-    initials: "NS",
-    accent: "#5f9f00",
-    runtimeReady: true,
-    downloadBytes: 696_000_000,
-    supportsStreaming: true,
-  },
-  {
     id: "moonshine-streaming-tiny",
     name: "Moonshine Streaming Tiny",
     description:
@@ -671,6 +645,25 @@ const LOCAL_MODEL_OPTIONS: LocalModelOption[] = [
     accent: "#8b5cf6",
     runtimeReady: true,
     downloadBytes: 48_000_000,
+    supportsStreaming: true,
+  },
+  {
+    id: "moonshine-streaming-medium",
+    name: "Moonshine Streaming Medium",
+    description:
+      "Потоковое распознавание английской речи для диктовки и звонков.",
+    model: "moonshine-streaming-medium",
+    engineLabel: "Moonshine",
+    runtime: "Talkis Local / transcribe.cpp",
+    runtimeKind: "whisper",
+    size: "medium",
+    speed: "быстро",
+    accuracy: "высокая",
+    languageLabel: "English",
+    initials: "MS",
+    accent: "#7c3aed",
+    runtimeReady: true,
+    downloadBytes: 295_793_568,
     supportsStreaming: true,
   },
   {
@@ -714,6 +707,22 @@ const LOCAL_MODEL_OPTIONS: LocalModelOption[] = [
 
 const LOCAL_OTHER_COMPONENTS: LocalOtherComponent[] = [
   {
+    id: "hy-mt3-1.8b-q4",
+    name: "Hy-MT3 1.8B",
+    descriptionKey: "models.localOther.hy-mt3-1.8b-q4.description",
+    model: "tencent/Hy-MT3-1.8B-GGUF",
+    engineLabel: "llama.cpp",
+    runtime: "Talkis Local / llama.cpp",
+    size: "1.8B Q4",
+    speed: "средне",
+    accuracy: "высокая",
+    languageLabel: "102",
+    initials: "HY",
+    accent: "#2563eb",
+    runtimeReady: true,
+    downloadBytes: 1_348_432_160,
+  },
+  {
     id: "nllb-200",
     name: "NLLB-200 Distilled",
     descriptionKey: "models.localOther.nllb-200.description",
@@ -730,6 +739,22 @@ const LOCAL_OTHER_COMPONENTS: LocalOtherComponent[] = [
     downloadBytes: 645_000_000,
   },
   {
+    id: "opus-mt-ru-en-int8",
+    name: "OPUS-MT RU → EN INT8",
+    descriptionKey: "models.localOther.opus-mt-ru-en-int8.description",
+    model: "manancode/opus-mt-ru-en-ctranslate2-android",
+    engineLabel: "CTranslate2",
+    runtime: "Talkis Local / CTranslate2",
+    size: "Marian CT2 INT8",
+    speed: "быстро",
+    accuracy: "средняя",
+    languageLabel: "RU -> EN",
+    initials: "RE",
+    accent: "#16a34a",
+    runtimeReady: true,
+    downloadBytes: 85_187_560,
+  },
+  {
     id: "opus-mt-ru-en",
     name: "OPUS-MT RU -> EN",
     descriptionKey: "models.localOther.opus-mt-ru-en.description",
@@ -743,7 +768,7 @@ const LOCAL_OTHER_COMPONENTS: LocalOtherComponent[] = [
     initials: "RE",
     accent: "#16a34a",
     runtimeReady: true,
-    downloadBytes: 308_000_000,
+    downloadBytes: 159_740_584,
   },
   {
     id: "opus-mt-en-ru",
@@ -759,7 +784,7 @@ const LOCAL_OTHER_COMPONENTS: LocalOtherComponent[] = [
     initials: "ER",
     accent: "#0f766e",
     runtimeReady: true,
-    downloadBytes: 83_000_000,
+    downloadBytes: 85_187_560,
   },
 ];
 
@@ -788,12 +813,10 @@ const LOCAL_MODEL_DESCRIPTION_KEYS: Record<string, MsgKey> = {
   "whisper-tiny": "models.local.whisper-tiny.description",
   "parakeet-tdt-06b-v3": "models.local.parakeet-tdt-06b-v3.description",
   "parakeet-tdt-06b-v2": "models.local.parakeet-tdt-06b-v2.description",
-  "nemotron-35-asr-streaming-06b":
-    "models.local.nemotron-35-asr-streaming-06b.description",
-  "nemotron-speech-streaming-en-06b":
-    "models.local.nemotron-speech-streaming-en-06b.description",
   "moonshine-streaming-tiny":
     "models.local.moonshine-streaming-tiny.description",
+  "moonshine-streaming-medium":
+    "models.local.moonshine-streaming-medium.description",
   "moonshine-streaming-small":
     "models.local.moonshine-streaming-small.description",
   "qwen3-asr-06b": "models.local.qwen3-asr-06b.description",
@@ -4742,6 +4765,12 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                     style={{ display: "flex", flexDirection: "column", gap: 8 }}
                   >
                     {LOCAL_MODEL_OPTIONS.filter((model) => {
+                      if (!isVisibleLocalModel(
+                        model.model,
+                        localInstalledModelSet.has(model.model),
+                        settings.whisperModel,
+                      )) return false;
+
                       if (model.id !== "gigaam-v3-e2e-rnnt") return true;
 
                       return localInstalledModelSet.has(model.model) &&
@@ -4794,7 +4823,7 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                           description={t(
                             canUpgrade
                               ? "models.local.gigaam-v4-rnnt.description"
-                              : LOCAL_MODEL_DESCRIPTION_KEYS[model.id],
+                              : model.descriptionKey ?? LOCAL_MODEL_DESCRIPTION_KEYS[model.id],
                           )}
                           recommendedLabel={
                             model.recommended
@@ -5155,6 +5184,13 @@ export function SettingsTabs({ type }: SettingsTabsProps) {
                   >
                     {LOCAL_OTHER_COMPONENTS.map((component) => {
                       const componentStatus = getLocalOtherStatus(component);
+                      const provider = settings.translation.selectionLocalTranslatorProvider;
+                      if (!isVisibleLocalModel(
+                        component.id,
+                        componentStatus.isInstalled,
+                        provider === "trad" ? "nllb-200" : provider,
+                      )) return null;
+
                       const isBusy =
                         componentStatus.status === "installing" ||
                         componentStatus.status === "deleting";

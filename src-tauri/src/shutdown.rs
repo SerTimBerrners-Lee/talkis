@@ -11,6 +11,7 @@ const SIDECAR_PROCESS_NAMES: &[&str] = &[
 pub fn quit(app: &AppHandle) {
     logger::log_info("SHUTDOWN", "Graceful application exit requested");
     llm_runtime::stop_runtime();
+    llm_runtime::TRANSLATION_RUNTIME.stop();
     terminate_sidecar_processes();
     app.exit(0);
 }

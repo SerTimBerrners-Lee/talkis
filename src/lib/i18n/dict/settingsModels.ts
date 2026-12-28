@@ -368,9 +368,17 @@ export const settingsModels = {
     ru: "Стабильная английская Parakeet TDT-модель через transcribe.cpp GGUF runtime.",
     en: "A stable English Parakeet TDT model via the transcribe.cpp GGUF runtime.",
   },
+  "models.local.nemotron-unified-q4.description": {
+    ru: "Диктовка в реальном времени и расшифровка файлов на 25 европейских языках, включая русский.",
+    en: "Live dictation and file transcription in 25 European languages, including Russian.",
+  },
+  "models.local.nemotron-35-q4.description": {
+    ru: "Диктовка в реальном времени на русском, английском, китайском, японском и других языках.",
+    en: "Live dictation in Russian, English, Chinese, Japanese and other languages.",
+  },
   "models.local.nemotron-35-asr-streaming-06b.description": {
-    ru: "Мультиязычная streaming ASR-модель Nemotron для очень быстрой локальной диктовки.",
-    en: "A multilingual Nemotron streaming ASR model for very fast local dictation.",
+    ru: "Многоязычная диктовка в реальном времени. Версия Q8.",
+    en: "Multilingual live dictation. Q8 version.",
   },
   "models.local.nemotron-speech-streaming-en-06b.description": {
     ru: "Английская streaming ASR-модель Nemotron с минимальной задержкой для live-диктовки.",
@@ -407,6 +415,10 @@ export const settingsModels = {
   "models.local.moonshine-streaming-tiny.description": {
     ru: "Очень лёгкая английская streaming-модель для мгновенного локального распознавания.",
     en: "A very small English streaming model for instant local recognition.",
+  },
+  "models.local.moonshine-streaming-medium.description": {
+    ru: "Потоковое распознавание английской речи для диктовки и звонков.",
+    en: "Streaming English speech recognition for dictation and calls.",
   },
   "models.local.moonshine-streaming-small.description": {
     ru: "Лёгкая английская streaming-модель: быстрее Whisper Small и подходит для live-ввода.",
@@ -448,6 +460,14 @@ export const settingsModels = {
   "models.localOther.cancelSelection": {
     ru: "Отменить выбор",
     en: "Deselect",
+  },
+  "models.localOther.hy-mt3-1.8b-q4.description": {
+    ru: "Многоязычный перевод выделенного текста на устройстве.",
+    en: "Multilingual translation of selected text on your device.",
+  },
+  "models.localOther.opus-mt-ru-en-int8.description": {
+    ru: "Компактная модель для перевода с русского на английский.",
+    en: "Compact model for Russian to English translation.",
   },
   "models.localOther.nllb-200.description": {
     ru: "Универсальная локальная модель перевода NLLB-200 через CTranslate2. После установки её можно выбрать для перевода выделенного текста без LLM-промпта.",

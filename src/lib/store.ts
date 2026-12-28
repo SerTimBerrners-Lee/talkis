@@ -4,6 +4,7 @@ import { readPreference, savePreferences } from "./preferences";
 import { DEFAULT_WIDGET_SCALE, normalizeWidgetScale } from "./widgetScale";
 import { recordTranscriptionStats } from "./stats";
 import { logError, logInfo } from "./logger";
+import { isBundledLocalLlmModelId } from "./localLlmSelection";
 import { createSerialTaskQueue } from "./serialTaskQueue";
 
 export interface SummaryEntry {
@@ -320,22 +321,11 @@ const LEGACY_SELECTION_TRANSLATION_HOTKEYS = [
 const SELECTION_ENABLE_MIGRATION_VERSION = 1;
 const SELECTION_TARGET_MIGRATION_VERSION = 1;
 const LEGACY_SELECTION_LOCAL_TRANSLATOR_PROVIDER = "trad";
-const DEFAULT_SELECTION_LOCAL_TRANSLATOR_PROVIDER = "nllb-200";
+const NLLB_SELECTION_LOCAL_TRANSLATOR_PROVIDER = "nllb-200";
 const DEFAULT_MAC_SELECTION_TRANSLATION_HOTKEY = "Control+Shift+Y";
 const DEFAULT_DESKTOP_SELECTION_TRANSLATION_HOTKEY = "Control+Shift+Y";
 const RESERVED_MAC_SYSTEM_HOTKEYS = new Set(["Command+Z", "Shift+Command+Z"]);
 const BUNDLED_LOCAL_LLM_PORTS = new Set([8011]);
-const BUNDLED_LOCAL_LLM_MODEL_IDS = new Set([
-  "qwen3-1.7b-instruct-q4",
-  "qwen3-4b-instruct-q4",
-  "qwen3-8b-instruct-q4",
-  "granite-3.3-2b-instruct-q4",
-  "smollm3-3b-q4",
-  "phi-4-mini-instruct-q4",
-  "gemma-3-4b-it-q4",
-  "qwen2.5-3b-instruct-q4",
-  "qwen2.5-7b-instruct-q4",
-]);
 
 export function isMacPlatform(): boolean {
   if (typeof navigator === "undefined") return false;
@@ -900,7 +890,7 @@ function isBundledLocalLlmEndpoint(value: unknown): boolean {
 function parseBundledLocalLlmModelId(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const modelId = value.trim();
-  return BUNDLED_LOCAL_LLM_MODEL_IDS.has(modelId) ? modelId : undefined;
+  return isBundledLocalLlmModelId(modelId) ? modelId : undefined;
 }
 
 function defaultTranslationTarget(sourceLanguage: string | undefined): string {
@@ -920,7 +910,7 @@ function normalizeSelectionLocalTranslatorProvider(provider: unknown): string {
 
   const normalized = provider.trim();
   return normalized === LEGACY_SELECTION_LOCAL_TRANSLATOR_PROVIDER
-    ? DEFAULT_SELECTION_LOCAL_TRANSLATOR_PROVIDER
+    ? NLLB_SELECTION_LOCAL_TRANSLATOR_PROVIDER
     : normalized;
 }
 

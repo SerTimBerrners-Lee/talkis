@@ -7,6 +7,11 @@ export interface LocalLlmSelectionSettings {
 }
 
 const BUNDLED_LOCAL_LLM_MODEL_IDS = new Set([
+  "qvikhr-3-1.7b-noreasoning-q4",
+  "qwen3.5-0.8b-q4",
+  "lfm2.5-2.6b-q4",
+  "qwen3-4b-instruct-2507-q4",
+  "qwen3.5-4b-q4",
   "qwen3-1.7b-instruct-q4",
   "qwen3-4b-instruct-q4",
   "qwen3-8b-instruct-q4",

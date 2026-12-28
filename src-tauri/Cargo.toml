@@ -54,7 +54,7 @@ url = "2.5.8"
 tauri-plugin-updater = "2.10.1"
 tauri-plugin-process = "2.3.1"
 tauri-plugin-shell = "2.3.2"
-transcribe-cpp = { version = "0.1.1", default-features = false }
+transcribe-cpp = { version = "0.6.0", default-features = false }
 hound = "3.5.1"
 tinyasr = "=0.1.0"
 flate2 = "1"
@@ -68,7 +68,7 @@ handy-keys = "0.2.4"
 ct2rs = { version = "0.9.19", default-features = false, features = ["all-tokenizers", "ruy"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-transcribe-cpp = { version = "0.1.1", default-features = false, features = ["metal"] }
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"] }
 block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSView", "NSWindow", "NSEvent", "block2"] }

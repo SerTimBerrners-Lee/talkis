@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { GIGAAM_V4 } from "../../../config/gigaamV4";
+import { NEMOTRON_MODELS } from "../../../config/nemotron";
 import { TINY_ASR } from "../../../config/tinyAsr";
 import { resolveBatchTranscriptionModel } from "./transcriptionModel";
 import {
@@ -67,6 +68,35 @@ describe("dictation stream overlay state", () => {
         text: "new",
       }),
     ).toBe(true);
+  });
+
+  test("streams new and installed Nemotron and Moonshine models for dictation and calls", () => {
+    const moonshine = ["tiny", "small", "medium"].map((size) => ({
+      id: "moonshine-streaming-" + size,
+      model: "moonshine-streaming-" + size,
+    }));
+
+    for (const model of [...NEMOTRON_MODELS, ...moonshine]) {
+      const settings = {
+        useOwnKey: true,
+        whisperEndpoint: "http://127.0.0.1:8000",
+        whisperModel: model.model,
+        language: "ru",
+        realtimeTranscriptionEnabled: true,
+        localModels: { [model.id]: { status: "downloaded" } },
+      } as AppSettings;
+
+      expect(createNativeLiveDictationOptions(settings, "req")?.model).toBe(model.model);
+      expect(createCallLiveDictationOptions(settings, "call")?.model).toBe(model.model);
+      expect(createCallLiveDictationOptions({
+        ...settings,
+        whisperModel: "whisper-small",
+      }, "fallback")?.model).toBe(model.model);
+      expect(createNativeLiveDictationOptions({
+        ...settings,
+        realtimeTranscriptionEnabled: false,
+      }, "disabled")).toBeNull();
+    }
   });
 
   test("enables native live dictation only for local streaming models", () => {
