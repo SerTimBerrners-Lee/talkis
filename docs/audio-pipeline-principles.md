@@ -18,6 +18,15 @@ PCM to the installed loopback Talkis live endpoint. Explicit stop half-closes th
 PCM stream and waits for the final transcript. A dropped watch connection cancels
 delivery. See [the watch prototype](../watch/README.md) for setup and limits.
 
+The [standalone WATCH 5 experiment](../watch/standalone/README.md) is an
+alternative build. It has no Internet permission and never sends audio off
+the watch. Capture is limited to 15 seconds of foreground mono 16 kHz PCM16.
+TinyASR runs on a native worker after the microphone is released. The model
+and speech detector are compiled into the library after checksum verification.
+Bluetooth keyboard registration and sending are separate user actions. Losing
+the foreground cancels capture and stops sending. Logs contain timings and
+sizes only.
+
 Voice dictation:
 
 ```text
