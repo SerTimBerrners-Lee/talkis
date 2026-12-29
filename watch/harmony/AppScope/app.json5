@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "ru.talkis.watch",
+    "vendor": "Talkis",
+    "versionCode": 1,
+    "versionName": "0.1.0",
+    "icon": "$media:talkis",
+    "label": "$string:app_name"
+  }
+}

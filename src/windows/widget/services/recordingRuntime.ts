@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { logError, logInfo } from "../../../lib/logger";
+import type { AppSettings } from "../../../lib/store";
 import type {
   LiveTranscriptionResult,
   NativeLiveDictationOptions,
@@ -8,6 +9,9 @@ import type {
 import type { AudioSignalStats } from "./transcriptionGuard";
 
 type RecorderCodec = "native-wav" | "webm" | "default" | "wav";
+
+// Identifies this document across start/stop requests, including unmount cleanup.
+export const widgetDocument = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 
 const PCM_TARGET_PEAK = 0.82;
 const PCM_NORMALIZE_BELOW_PEAK = 0.35;
@@ -53,6 +57,7 @@ interface EncodedWavResult {
 }
 
 interface NativeRecordingOptions {
+  widgetSettings?: AppSettings;
   deviceLabel?: string | null;
   liveDictation?: NativeLiveDictationOptions | null;
 }
@@ -390,10 +395,10 @@ function encodeWavInWorker(chunks: Float32Array[], sampleRate: number): Promise<
   });
 }
 
-export function createRecordingRuntimeController(): RecordingRuntimeController {
+export function createRecordingRuntimeController(resumeNative = false): RecordingRuntimeController {
   const state: RecordingRuntimeState = {
-    active: false,
-    nativeActive: false,
+    active: resumeNative,
+    nativeActive: resumeNative,
     nativeResult: null,
     audioStats: null,
     liveTranscription: null,
@@ -418,6 +423,8 @@ export function createRecordingRuntimeController(): RecordingRuntimeController {
 
       try {
         await invoke("start_native_voice_recording", {
+          widgetSettings: options?.widgetSettings,
+          widgetDocument,
           req: {
             deviceLabel: options?.deviceLabel || null,
             liveDictation: options?.liveDictation || null,
@@ -529,7 +536,7 @@ export function createRecordingRuntimeController(): RecordingRuntimeController {
       }
 
       if (state.nativeActive) {
-        state.nativeResult = await invoke<NativeVoiceRecordingResult>("stop_native_voice_recording");
+        state.nativeResult = await invoke<NativeVoiceRecordingResult>("stop_native_voice_recording", { widgetDocument });
         state.audioStats = {
           peak: state.nativeResult.peak,
           rms: state.nativeResult.rms,
@@ -630,7 +637,7 @@ export function createRecordingRuntimeController(): RecordingRuntimeController {
     },
     dispose() {
       if (state.nativeActive) {
-        void invoke("stop_native_voice_recording").catch(() => null);
+        void invoke("stop_native_voice_recording", { widgetDocument }).catch(() => null);
       }
       stopPcmRecorder(state.pcm);
       stopTracks(state.stream);

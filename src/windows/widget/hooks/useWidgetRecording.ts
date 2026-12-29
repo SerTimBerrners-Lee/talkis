@@ -15,6 +15,7 @@ import {
 } from "../widgetConstants";
 import type { WidgetNoticeTone } from "../widgetConstants";
 import { createRecordingRuntimeController } from "../services/recordingRuntime";
+import type { RecoveredWidgetRecording } from "../services/recordingRecovery";
 import { startRecoveringPoll } from "../services/recoveringPoll";
 import {
   processRecordingBlob,
@@ -44,6 +45,7 @@ const LOW_MIC_SAMPLE_INTERVAL_MS = 250;
 const LOCAL_RUNTIME_RECORDING_START_BUDGET_MS = 750;
 
 interface UseWidgetRecordingParams {
+  recoveredRecording: RecoveredWidgetRecording | null;
   settings: AppSettings | null;
   machineRef: MutableRefObject<WidgetMachineState>;
   dispatch: (action: WidgetAction) => void;
@@ -52,7 +54,7 @@ interface UseWidgetRecordingParams {
   showError: (message: string) => void;
   showNotice: (message: string, tone?: WidgetNoticeTone) => void;
   hideNotice: () => void;
-  stopAndProcessRef: MutableRefObject<() => Promise<void>>;
+  stopAndProcessRef: MutableRefObject<(pasteResult?: boolean) => Promise<void>>;
   onRecordingProcessing?: () => void;
   onRecordingStart?: () => void;
   onRecordingStartFailed?: () => void;
@@ -60,7 +62,7 @@ interface UseWidgetRecordingParams {
 
 interface UseWidgetRecordingResult {
   startRecording: () => Promise<void>;
-  stopAndProcess: () => Promise<void>;
+  stopAndProcess: (pasteResult?: boolean) => Promise<void>;
 }
 
 async function waitForTrackReady(
@@ -88,17 +90,8 @@ async function waitForTrackReady(
   });
 }
 
-function waitForWidgetPaint(): Promise<void> {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        window.setTimeout(resolve, 0);
-      });
-    });
-  });
-}
-
 export function useWidgetRecording({
+  recoveredRecording,
   settings,
   machineRef,
   dispatch,
@@ -113,10 +106,10 @@ export function useWidgetRecording({
   onRecordingStartFailed,
 }: UseWidgetRecordingParams): UseWidgetRecordingResult {
   const { t } = useI18n();
-  const runtimeRef = useRef(createRecordingRuntimeController());
+  const runtimeRef = useRef(createRecordingRuntimeController(recoveredRecording !== null));
   const lowMicMonitorCleanupRef = useRef<(() => void) | null>(null);
   const recordingLimitTimerRef = useRef<number | null>(null);
-  const recordingSettingsRef = useRef<AppSettings | null>(null);
+  const recordingSettingsRef = useRef<AppSettings | null>(recoveredRecording?.settings ?? null);
   const interruptionMonitorCleanupRef = useRef<(() => void) | null>(null);
 
   const stopInterruptionMonitor = useCallback((): void => {
@@ -138,7 +131,7 @@ export function useWidgetRecording({
 
       stopInterruptionMonitor();
       void logError("RECORDING", "Microphone interrupted; processing the captured audio prefix");
-      await stopAndProcessRef.current();
+      await stopAndProcessRef.current(!machineRef.current.restoredRecording);
 
       if (machineRef.current.widgetState !== "recording") {
         showNotice(t("widget.recording.microphoneInterrupted"), "error");
@@ -159,7 +152,7 @@ export function useWidgetRecording({
       ),
     [resizeWidget],
   );
-  const dictationStreamRef = useRef<DictationStreamOverlaySession | null>(null);
+  const dictationStreamRef = useRef<DictationStreamOverlaySession | null>(recoveredRecording?.overlay ?? null);
 
   // NOTE: Microphone pre-warm was removed because on macOS, calling
   // getUserMedia activates an audio session that ducks other app volumes.
@@ -204,7 +197,7 @@ export function useWidgetRecording({
     [],
   );
 
-  const scheduleRecordingLimitTimer = useCallback(() => {
+  const scheduleRecordingLimitTimer = useCallback((remainingMs = MAX_RECORDING_DURATION_MS): void => {
     clearRecordingLimitTimer();
     recordingLimitTimerRef.current = window.setTimeout(() => {
       recordingLimitTimerRef.current = null;
@@ -213,9 +206,9 @@ export function useWidgetRecording({
         `Maximum voice recording duration reached: ${MAX_RECORDING_DURATION_MS}ms`,
       );
       showNotice(t("widget.recording.maxDurationReached"), "info");
-      void stopAndProcessRef.current();
-    }, MAX_RECORDING_DURATION_MS);
-  }, [clearRecordingLimitTimer, showNotice, stopAndProcessRef, t]);
+      void stopAndProcessRef.current(!machineRef.current.restoredRecording);
+    }, Math.max(0, remainingMs));
+  }, [clearRecordingLimitTimer, machineRef, showNotice, stopAndProcessRef, t]);
 
   const startLowMicMonitor = useCallback(
     (recordingStream: MediaStream) => {
@@ -469,6 +462,7 @@ export function useWidgetRecording({
         }
 
         const codec = await runtimeRef.current.startNative({
+          widgetSettings: activeSettings,
           deviceLabel: nativeMicLabel,
           liveDictation,
         });
@@ -607,7 +601,7 @@ export function useWidgetRecording({
   ]);
 
   // ── Stop and process ────────────────────────────────────────────────────
-  const stopAndProcess = useCallback(async () => {
+  const stopAndProcess = useCallback(async (pasteResult = true): Promise<void> => {
     logInfo("RECORDING", "stopAndProcess called");
 
     const machine = machineRef.current;
@@ -637,8 +631,6 @@ export function useWidgetRecording({
     onRecordingProcessing?.();
     dispatch({ type: "SET_PROCESSING" });
     void resizeForSettings(activeSettings);
-    await waitForWidgetPaint();
-
     try {
       await runtimeRef.current.stop();
       const dictationStream = dictationStreamRef.current;
@@ -685,6 +677,7 @@ export function useWidgetRecording({
         blob,
         settings: activeSettings,
         recordingStartTimestamp: machine.recordingStartTimestamp,
+        pasteResult,
         liveTranscription,
         dictationStream,
         audioStats,
@@ -743,6 +736,16 @@ export function useWidgetRecording({
   useEffect(() => {
     stopAndProcessRef.current = stopAndProcess;
   }, [stopAndProcess, stopAndProcessRef]);
+
+  const pendingRecovery = useRef(recoveredRecording);
+  useEffect(() => {
+    const recovered = pendingRecovery.current;
+    if (!recovered) return;
+
+    pendingRecovery.current = null;
+    scheduleRecordingLimitTimer(MAX_RECORDING_DURATION_MS - (Date.now() - recovered.startedAt));
+    startInterruptionMonitor();
+  }, [scheduleRecordingLimitTimer, startInterruptionMonitor]);
 
   // ── Cleanup ─────────────────────────────────────────────────────────────
   useEffect(() => {

@@ -29,6 +29,8 @@ export interface WidgetMachineState {
   releaseStopTimerActive: boolean;
   /** Whether the recorder.start() has actually completed */
   recordingActive: boolean;
+  /** The original hotkey press may belong to a previous widget document. */
+  restoredRecording: boolean;
   /** Timestamp of when recording started (ms) */
   recordingStartTimestamp: number;
 }
@@ -41,8 +43,20 @@ export const initialWidgetMachineState: WidgetMachineState = {
   pendingStopAfterStart: false,
   releaseStopTimerActive: false,
   recordingActive: false,
+  restoredRecording: false,
   recordingStartTimestamp: 0,
 };
+
+export function restoredWidgetMachineState(startedAt: number): WidgetMachineState {
+  return {
+    ...initialWidgetMachineState,
+    widgetState: "recording",
+    recordingActive: true,
+    restoredRecording: true,
+    recordingStartTimestamp: startedAt,
+    lockedRecording: true,
+  };
+}
 
 // ── Effects ─────────────────────────────────────────────────────────────────
 
@@ -164,6 +178,11 @@ function handleHotkeyPressed(state: WidgetMachineState): ReducerResult {
 function handleHotkeyReleased(state: WidgetMachineState): ReducerResult {
   const next = { ...state, hotkeyHeld: false };
 
+  if (state.restoredRecording && state.recordingActive) {
+    next.restoredRecording = false;
+    return result(next, [{ type: "stop_and_process" }]);
+  }
+
   // Was suppressed (after locked stop) → consume silently
   if (state.suppressNextRelease) {
     next.suppressNextRelease = false;
@@ -236,6 +255,7 @@ function handleSetProcessing(state: WidgetMachineState): ReducerResult {
     ...state,
     widgetState: "processing",
     recordingActive: false,
+    restoredRecording: false,
     pendingStopAfterStart: false,
     lockedRecording: false,
     releaseStopTimerActive: false,

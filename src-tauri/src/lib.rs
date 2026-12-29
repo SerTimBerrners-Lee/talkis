@@ -226,6 +226,7 @@ pub fn run() {
             live_translation::stop_live_translation,
             media::prepare_media_for_transcription,
             native_voice_recorder::start_native_voice_recording,
+            native_voice_recorder::active_widget_recording,
             native_voice_recorder::pause_native_voice_recording,
             native_voice_recorder::resume_native_voice_recording,
             native_voice_recorder::stop_native_voice_recording,

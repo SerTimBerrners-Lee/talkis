@@ -12,6 +12,21 @@ This document is the working contract for Talkis audio changes. Future agents sh
 
 ## Pipeline Map
 
+The optional HUAWEI WATCH 5 prototype captures mono 16 kHz PCM16 in a foreground
+wearable app. The Windows companion authenticates the watch over TLS and forwards
+PCM to the installed loopback Talkis live endpoint. Explicit stop half-closes the
+PCM stream and waits for the final transcript. A dropped watch connection cancels
+delivery. See [the watch prototype](../watch/README.md) for setup and limits.
+
+The [standalone WATCH 5 experiment](../watch/standalone/README.md) is an
+alternative build. It has no Internet permission and never sends audio off
+the watch. Capture is limited to 15 seconds of foreground mono 16 kHz PCM16.
+TinyASR runs on a native worker after the microphone is released. The model
+and speech detector are compiled into the library after checksum verification.
+Bluetooth keyboard registration and sending are separate user actions. Losing
+the foreground cancels capture and stops sending. Logs contain timings and
+sizes only.
+
 Voice dictation:
 
 ```text
@@ -154,6 +169,13 @@ Important implementation details:
   handles in global state.
 - The native recorder owner thread is process-long and reused across recording
   sessions. Do not replace it with one short-lived OS thread per recording.
+- When only the widget document reloads, reconnect it to the active native
+  dictation before enabling input. Keep the original recording settings, live
+  request and remaining duration. A click or hotkey can finish the capture.
+  If the restored recording ends automatically, save the result to history
+  without pasting into another application.
+  Stopping a recorder must work even when the hidden widget receives no paint
+  frames.
 - Native start/stop commands run outside the UI thread. Microphone startup has
   a three-second budget so a stalled driver after Windows sleep cannot freeze
   the interface or prevent WebView fallback. Expired queued starts are skipped;

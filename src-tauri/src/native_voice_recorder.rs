@@ -29,7 +29,7 @@ const PCM_MIN_SIGNAL_PEAK: f32 = 0.001;
 const PCM_MAX_GAIN: f32 = 8.0;
 const MAX_NATIVE_RECORDING_SECONDS: usize = 5 * 60;
 
-static RECORDER: OnceLock<Mutex<Option<NativeVoiceRecorder>>> = OnceLock::new();
+static RECORDER: OnceLock<Mutex<RecorderSlot>> = OnceLock::new();
 static RECORDER_RUNTIME: OnceLock<Result<NativeRecorderRuntime, String>> = OnceLock::new();
 
 #[derive(Debug, Deserialize)]
@@ -54,11 +54,33 @@ pub struct NativeVoiceRecordingResult {
 }
 
 struct NativeVoiceRecorder {
+    started_at: Instant,
+    // Kept only for this recording. A replacement widget must use the original
+    // routing and retention settings even if preferences changed in the meantime.
+    widget_settings: Option<serde_json::Value>,
     state: Arc<Mutex<NativeRecorderState>>,
     source_sample_rate: u32,
     source_channels: u16,
     device_name: String,
     live_session: Option<LiveDictationSession>,
+}
+
+#[derive(Default)]
+struct RecorderSlot {
+    recording: Option<NativeVoiceRecorder>,
+    widget_document: Option<String>,
+}
+
+impl RecorderSlot {
+    fn check_document(&self, document: Option<&str>) -> Result<(), String> {
+        if document.is_some()
+            && self.widget_document.is_some()
+            && document != self.widget_document.as_deref()
+        {
+            return Err("Виджет перезагружен.".to_string());
+        }
+        Ok(())
+    }
 }
 
 struct NativeRecorderRuntime {
@@ -113,8 +135,8 @@ struct PcmStats {
     rms: f32,
 }
 
-fn recorder_slot() -> &'static Mutex<Option<NativeVoiceRecorder>> {
-    RECORDER.get_or_init(|| Mutex::new(None))
+fn recorder_slot() -> &'static Mutex<RecorderSlot> {
+    RECORDER.get_or_init(|| Mutex::new(RecorderSlot::default()))
 }
 
 fn recorder_runtime() -> Result<&'static NativeRecorderRuntime, String> {
@@ -131,7 +153,7 @@ pub fn init() -> Result<(), String> {
 pub fn is_active() -> bool {
     recorder_slot()
         .lock()
-        .map(|guard| guard.is_some())
+        .map(|guard| guard.recording.is_some())
         .unwrap_or(false)
 }
 
@@ -865,27 +887,39 @@ impl NativeRecorderRuntime {
 pub async fn start_native_voice_recording(
     app: AppHandle,
     req: StartNativeVoiceRecordingRequest,
+    widget_settings: Option<serde_json::Value>,
+    widget_document: Option<String>,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || start_recording(app, req))
-        .await
-        .map_err(|err| format!("Не удалось запустить нативную запись: {err}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        start_recording(app, req, widget_settings, widget_document)
+    })
+    .await
+    .map_err(|err| format!("Не удалось запустить нативную запись: {err}"))?
 }
 
-fn start_recording(app: AppHandle, req: StartNativeVoiceRecordingRequest) -> Result<(), String> {
+fn start_recording(
+    app: AppHandle,
+    req: StartNativeVoiceRecordingRequest,
+    widget_settings: Option<serde_json::Value>,
+    widget_document: Option<String>,
+) -> Result<(), String> {
     if crate::live_translation::is_active() {
         return Err("Сначала остановите синхронный перевод.".to_string());
     }
     let mut guard = recorder_slot()
         .lock()
         .map_err(|_| "Не удалось заблокировать нативную запись.".to_string())?;
-    if guard.is_some() {
+    guard.check_document(widget_document.as_deref())?;
+    if guard.recording.is_some() {
         return Err("Запись уже идёт.".to_string());
     }
 
     let state = Arc::new(Mutex::new(NativeRecorderState::default()));
     let info = recorder_runtime()?.start(app, req, Arc::clone(&state))?;
 
-    *guard = Some(NativeVoiceRecorder {
+    guard.recording = Some(NativeVoiceRecorder {
+        started_at: Instant::now(),
+        widget_settings,
         state,
         source_sample_rate: info.source_sample_rate,
         source_channels: info.source_channels,
@@ -896,12 +930,50 @@ fn start_recording(app: AppHandle, req: StartNativeVoiceRecordingRequest) -> Res
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveWidgetRecording {
+    elapsed_ms: u64,
+    live_request_id: Option<String>,
+    settings: serde_json::Value,
+}
+
+#[tauri::command]
+pub async fn active_widget_recording(
+    window: tauri::WebviewWindow,
+    widget_document: String,
+) -> Result<Option<ActiveWidgetRecording>, String> {
+    if window.label() != "widget" {
+        return Err("Only the dictation widget can restore a recording".to_string());
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut slot = recorder_slot()
+            .lock()
+            .map_err(|_| "Не удалось проверить состояние записи.".to_string())?;
+        slot.widget_document = Some(widget_document);
+        Ok(slot.recording.as_ref().and_then(|recorder| {
+            Some(ActiveWidgetRecording {
+                elapsed_ms: recorder.started_at.elapsed().as_millis() as u64,
+                live_request_id: recorder
+                    .live_session
+                    .as_ref()
+                    .map(|s| s.request_id().to_owned()),
+                settings: recorder.widget_settings.clone()?,
+            })
+        }))
+    })
+    .await
+    .map_err(|err| format!("Не удалось проверить запись: {err}"))?
+}
+
 #[tauri::command]
 pub fn pause_native_voice_recording() -> Result<(), String> {
     let guard = recorder_slot()
         .lock()
         .map_err(|_| "Не удалось заблокировать нативную запись.".to_string())?;
     let recorder = guard
+        .recording
         .as_ref()
         .ok_or_else(|| "Активная нативная запись не найдена.".to_string())?;
     let mut state = recorder
@@ -919,6 +991,7 @@ pub fn resume_native_voice_recording() -> Result<(), String> {
         .lock()
         .map_err(|_| "Не удалось заблокировать нативную запись.".to_string())?;
     let recorder = guard
+        .recording
         .as_ref()
         .ok_or_else(|| "Активная нативная запись не найдена.".to_string())?;
     let mut state = recorder
@@ -932,8 +1005,10 @@ pub fn resume_native_voice_recording() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn stop_native_voice_recording() -> Result<NativeVoiceRecordingResult, String> {
-    tauri::async_runtime::spawn_blocking(stop_recording)
+pub async fn stop_native_voice_recording(
+    widget_document: Option<String>,
+) -> Result<NativeVoiceRecordingResult, String> {
+    tauri::async_runtime::spawn_blocking(move || stop_recording(widget_document.as_deref()))
         .await
         .map_err(|err| format!("Не удалось завершить нативную запись: {err}"))?
 }
@@ -951,7 +1026,7 @@ pub async fn native_voice_recording_interrupted() -> Result<bool, String> {
         let guard = recorder_slot()
             .lock()
             .map_err(|_| "Не удалось проверить состояние записи.".to_string())?;
-        let Some(recorder) = guard.as_ref() else {
+        let Some(recorder) = guard.recording.as_ref() else {
             return Ok(false);
         };
         let mut state = recorder
@@ -973,15 +1048,20 @@ pub async fn native_voice_recording_interrupted() -> Result<bool, String> {
     .map_err(|err| format!("Не удалось проверить запись: {err}"))?
 }
 
-fn stop_recording() -> Result<NativeVoiceRecordingResult, String> {
-    let recorder = recorder_slot()
+fn stop_recording(widget_document: Option<&str>) -> Result<NativeVoiceRecordingResult, String> {
+    let mut slot = recorder_slot()
         .lock()
-        .map_err(|_| "Не удалось заблокировать нативную запись.".to_string())?
+        .map_err(|_| "Не удалось заблокировать нативную запись.".to_string())?;
+    slot.check_document(widget_document)?;
+    let recorder = slot
+        .recording
         .take()
         .ok_or_else(|| "Активная нативная запись не найдена.".to_string())?;
 
-    finish_recording(recorder, || {
-        recorder_runtime().and_then(NativeRecorderRuntime::stop)
+    finish_recording(recorder, move || {
+        let stopped = recorder_runtime().and_then(NativeRecorderRuntime::stop);
+        drop(slot);
+        stopped
     })
 }
 
@@ -1089,11 +1169,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reloaded_widget_rejects_late_recorder_commands_from_previous_document() {
+        let slot = RecorderSlot {
+            widget_document: Some("current".into()),
+            ..Default::default()
+        };
+
+        assert!(slot.check_document(Some("previous")).is_err());
+        assert!(slot.check_document(Some("current")).is_ok());
+    }
+
+    #[test]
     fn stop_timeout_still_returns_the_captured_wav_and_freezes_late_callbacks() {
         let state = Arc::new(Mutex::new(NativeRecorderState::default()));
         let samples: Vec<f32> = [0.1, -0.1].into_iter().cycle().take(48_000).collect();
         append_f32_samples(&state, 1, &samples, None);
         let recorder = NativeVoiceRecorder {
+            started_at: Instant::now(),
+            widget_settings: None,
             state: Arc::clone(&state),
             source_sample_rate: 48_000,
             source_channels: 1,

@@ -46,6 +46,7 @@ export interface ProcessRecordingBlobParams {
   blob: Blob;
   settings: AppSettings;
   recordingStartTimestamp: number;
+  pasteResult?: boolean;
   liveTranscription?: LiveTranscriptionResult | null;
   dictationStream?: DictationStreamOverlaySession | null;
   audioStats?: AudioSignalStats | null;
@@ -189,12 +190,13 @@ async function showWidgetTextOverlay(
 
 export async function startDictationStreamOverlaySession(
   settings: AppSettings,
+  existingRequestId?: string,
 ): Promise<DictationStreamOverlaySession | null> {
   if (!isSttStreamingEnabled(settings)) {
     return null;
   }
 
-  const requestId = createRequestId();
+  const requestId = existingRequestId ?? createRequestId();
   let latestText = "";
   let disposed = false;
 
@@ -236,11 +238,13 @@ export async function startDictationStreamOverlaySession(
     throw error;
   }
 
-  await showWidgetTextOverlay({
-    requestId,
-    status: "dictating",
-    text: "",
-  });
+  if (!existingRequestId) {
+    await showWidgetTextOverlay({
+      requestId,
+      status: "dictating",
+      text: "",
+    });
+  }
 
   return {
     requestId,
@@ -714,6 +718,7 @@ export async function processRecordingBlob({
   blob,
   settings,
   recordingStartTimestamp,
+  pasteResult = true,
   liveTranscription = null,
   dictationStream = null,
   audioStats = null,
@@ -844,6 +849,12 @@ export async function processRecordingBlob({
       errorMessage: undefined,
       processingTime,
     });
+
+    if (!pasteResult) {
+      await dictationStream?.hide().catch(() => {});
+      void logInfo("PASTE", "Recovered dictation finished automatically and was saved to history");
+      return { durationSeconds, hasTranscription: true };
+    }
 
     let pasteFailed = false;
     try {
